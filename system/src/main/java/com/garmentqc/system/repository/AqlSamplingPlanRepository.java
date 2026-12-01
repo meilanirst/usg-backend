@@ -9,4 +9,6 @@ import java.util.Optional;
 public interface AqlSamplingPlanRepository extends JpaRepository<AqlSamplingPlan, Long> {
 
     Optional<AqlSamplingPlan> findByLotSizeCode_IdAndAqlLevel_Id(Long lotSizeCodeId, Long aqlLevelId);
+
+    Optional<AqlSamplingPlan> findByEffectiveCodeLetterAndAqlLevel_Id(String effectiveCodeLetter, Long aqlLevelId);
 }

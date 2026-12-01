@@ -51,7 +51,6 @@ public class CuttingInspectionRequest {
         @NotNull
         private Integer quantityInspect;
 
-        @NotNull
         private Integer quantityDefect;
 
         private String defectTypeId;

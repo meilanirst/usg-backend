@@ -28,6 +28,7 @@ import com.garmentqc.system.exception.ResourceNotFoundException;
 import com.garmentqc.system.exception.UnauthorizedException;
 import com.garmentqc.system.model.Attendance;
 import com.garmentqc.system.model.AttendanceCorrection;
+import com.garmentqc.system.model.OperatorLineAssignment;
 import com.garmentqc.system.model.User;
 import com.garmentqc.system.repository.AttendanceCorrectionRepository;
 import com.garmentqc.system.repository.AttendanceRepository;
@@ -53,15 +54,21 @@ public class AttendanceManagementService {
                 Section section = actor.getRole() == Role.SUPER_ADMIN
                                 ? null
                                 : actor.getSection();
-
-                return attendanceRepository
-                                .findQcAttendances(Role.USER, section, pageable)
-                                .map(this::toResponse);
+                return toResponsePage(
+                                attendanceRepository.findQcAttendances(
+                                                Role.USER,
+                                                section,
+                                                pageable));
         }
 
         @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAttendancesPaginated(String username, LocalDate date, Pageable pageable) {
+        public Page<AttendanceResponse> getAttendancesPaginated(
+                        String username,
+                        LocalDate date,
+                        Pageable pageable) {
+
                 User actor = getAuthorizedUser(username);
+
                 LocalDate attendanceDate = date != null
                                 ? date
                                 : LocalDate.now(ZONE);
@@ -70,43 +77,49 @@ public class AttendanceManagementService {
                                 ? null
                                 : actor.getSection();
 
-                return attendanceRepository
-                                .findQcAttendancesByDate(
+                return toResponsePage(
+                                attendanceRepository.findQcAttendancesByDate(
                                                 Role.USER,
                                                 section,
                                                 attendanceDate,
-                                                pageable)
-                                .map(this::toResponse);
+                                                pageable));
         }
 
         @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAttendancesByUserIdPaginated(String username, String userId,
+        public Page<AttendanceResponse> getAttendancesByUserIdPaginated(
+                        String username,
+                        String userId,
                         Pageable pageable) {
+
                 User actor = getAuthorizedUser(username);
 
                 User qc = userRepository.findById(userId)
-                                .orElseThrow(() -> new ResourceNotFoundException("User QC tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "User QC tidak ditemukan"));
 
                 validateQcAccess(qc, actor);
 
-                return attendanceRepository
-                                .findAttendancesByUserId(userId, pageable)
-                                .map(this::toResponse);
+                return toResponsePage(
+                                attendanceRepository.findAttendancesByUserId(
+                                                userId,
+                                                pageable));
         }
 
         @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAttendancesBySectionPaginated(String username, Section section,
+        public Page<AttendanceResponse> getAttendancesBySectionPaginated(
+                        String username,
+                        Section section,
                         Pageable pageable) {
+
                 User actor = getAuthorizedUser(username);
 
                 validateRequestedSection(actor, section);
 
-                return attendanceRepository
-                                .findQcAttendancesBySection(
+                return toResponsePage(
+                                attendanceRepository.findQcAttendancesBySection(
                                                 Role.USER,
                                                 section,
-                                                pageable)
-                                .map(this::toResponse);
+                                                pageable));
         }
 
         @Transactional(readOnly = true)
@@ -124,13 +137,12 @@ public class AttendanceManagementService {
                         throw new BadRequestException("Line ID wajib diisi");
                 }
 
-                return attendanceRepository
-                                .findQcAttendancesBySectionAndLine(
+                return toResponsePage(
+                                attendanceRepository.findQcAttendancesBySectionAndLine(
                                                 Role.USER,
                                                 section,
                                                 lineId,
-                                                pageable)
-                                .map(this::toResponse);
+                                                pageable));
         }
 
         @Transactional(readOnly = true)
@@ -733,6 +745,53 @@ public class AttendanceManagementService {
                 correctionRepository.save(correction);
         }
 
+        private Page<AttendanceResponse> toResponsePage(Page<Attendance> attendances) {
+
+                List<String> attendanceIds = attendances.getContent()
+                                .stream()
+                                .map(Attendance::getId)
+                                .toList();
+
+                Map<String, LinkedHashMap<String, LineResponse>> linesByAttendance = new LinkedHashMap<>();
+
+                if (!attendanceIds.isEmpty()) {
+
+                        List<OperatorLineAssignment> assignments = assignmentRepository
+                                        .findAllWithLineByAttendanceIds(attendanceIds);
+
+                        for (OperatorLineAssignment assignment : assignments) {
+
+                                String attendanceId = assignment.getAttendance().getId();
+
+                                var line = assignment.getLine();
+
+                                if (line == null) {
+                                        continue;
+                                }
+
+                                linesByAttendance
+                                                .computeIfAbsent(attendanceId, key -> new LinkedHashMap<>())
+                                                .putIfAbsent(
+                                                                line.getId(),
+                                                                LineResponse.builder()
+                                                                                .id(line.getId())
+                                                                                .name(line.getName())
+                                                                                .build());
+                        }
+                }
+
+                return attendances.map(attendance -> {
+
+                        Map<String, LineResponse> lineMap = linesByAttendance.get(attendance.getId());
+
+                        List<LineResponse> lines = lineMap == null
+                                        ? List.of()
+                                        : List.copyOf(lineMap.values());
+
+                        return toResponse(attendance, lines);
+                });
+        }
+
         private List<LineResponse> getAttendanceLines(Attendance attendance) {
 
                 return assignmentRepository
@@ -753,6 +812,12 @@ public class AttendanceManagementService {
         }
 
         private AttendanceResponse toResponse(Attendance attendance) {
+                return toResponse(attendance, getAttendanceLines(attendance));
+        }
+
+        private AttendanceResponse toResponse(
+                        Attendance attendance,
+                        List<LineResponse> lines) {
 
                 User qc = attendance.getUser();
 
@@ -776,7 +841,7 @@ public class AttendanceManagementService {
                                 .breakMinutes(attendance.getBreakMinutes())
                                 .effectiveMinutes(attendance.getEffectiveMinutes())
                                 .status(attendance.getStatus())
-                                .lines(getAttendanceLines(attendance))
+                                .lines(lines)
                                 .build();
         }
 }

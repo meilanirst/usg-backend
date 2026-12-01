@@ -497,16 +497,16 @@ public class FinalInspectionExcelService {
                 row += 3;
 
                 String inspectedBy = value(data.getInspectedBy()).trim();
-                String finishingIncharge = value(data.getFinishingIncharge()).trim();
 
-                mergeText(sheet, row, 0, row, 8, "INSPECTED BY", s.signTitle);
-                mergeText(sheet, row, 9, row, 16, "FINISHING INCHARGE", s.signTitle);
-                mergeText(sheet, row, 17, row, 23, "QA DEPT", s.signTitle);
+                mergeText(sheet, row, 0, row, 11, "INSPECTED BY", s.signTitle);
+                mergeText(sheet, row, 12, row, 23, "QA DEPT", s.signTitle);
                 setHeight(sheet, row, 20);
 
-                mergeText(sheet, row + 1, 0, row + 2, 8, inspectedBy, s.signValue);
-                mergeText(sheet, row + 1, 9, row + 2, 16, finishingIncharge, s.signValue);
-                mergeText(sheet, row + 1, 17, row + 2, 23, "DRESS 2", s.signValue);
+                mergeText(sheet, row + 1, 0, row + 2, 11, inspectedBy, s.signValue);
+                mergeText(sheet, row + 1, 12, row + 2, 23, "DRESS 2", s.signValue);
+
+                setHeight(sheet, row + 1, 22);
+                setHeight(sheet, row + 2, 22);
 
                 setHeight(sheet, row + 1, 22);
                 setHeight(sheet, row + 2, 22);

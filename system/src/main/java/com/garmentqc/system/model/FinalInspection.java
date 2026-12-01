@@ -95,6 +95,9 @@ public class FinalInspection extends BaseEntity {
     @Column(name = "sampling_sample_size")
     private Integer samplingSampleSize;
 
+    @Column(name = "inspection_level", nullable = false, length = 5)
+    private String inspectionLevel;
+
     @Column(name = "acceptance_number")
     private Integer acceptanceNumber;
 

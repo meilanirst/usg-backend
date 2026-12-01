@@ -76,9 +76,7 @@ public class InspectionService {
         private static final String VISITOR = "VISITOR";
 
         private static final ZoneId ZONE = ZoneId.of("Asia/Jakarta");
-
         private static final DateTimeFormatter SLOT_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
-
         private static final int GRACE_PERIOD_MINUTES = 30;
 
         private final InspectionRepository inspectionRepository;
@@ -531,7 +529,6 @@ public class InspectionService {
                 WashingType washingType = request.getWashingType();
 
                 String inspectionTimeSlot = normalizeOptional(request.getInspectionTimeSlot());
-
                 validateSectionFields(
                                 section,
                                 handfeel,
@@ -539,10 +536,6 @@ public class InspectionService {
                                 process,
                                 washingType,
                                 inspectionTimeSlot);
-
-                validateInspectionTimeSlot(section, inspectionTimeSlot);
-
-                validateDuplicateTimeSlot(line, section, inspectionTimeSlot);
 
                 int inspectedQuantity = validateInspectedQuantity(request.getInspectedQuantity());
 

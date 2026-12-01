@@ -10,15 +10,15 @@ import com.garmentqc.system.model.AqlLotSizeCode;
 
 public interface AqlLotSizeCodeRepository extends JpaRepository<AqlLotSizeCode, Long> {
 
-    @Query("""
-            SELECT l
-            FROM AqlLotSizeCode l
-            WHERE l.inspectionLevel = :inspectionLevel
-              AND l.minLotSize <= :lotSize
-              AND (l.maxLotSize IS NULL OR l.maxLotSize >= :lotSize)
-            """)
-    Optional<AqlLotSizeCode> findByLotSizeAndInspectionLevel(
-            @Param("lotSize") Integer lotSize,
-            @Param("inspectionLevel") String inspectionLevel);
+        @Query("""
+                        SELECT l
+                        FROM AqlLotSizeCode l
+                        WHERE l.inspectionLevel = :inspectionLevel
+                          AND l.minLotSize <= :lotSize
+                          AND (l.maxLotSize IS NULL OR l.maxLotSize >= :lotSize)
+                        """)
+        Optional<AqlLotSizeCode> findByLotSizeAndInspectionLevel(
+                        @Param("lotSize") Integer lotSize,
+                        @Param("inspectionLevel") String inspectionLevel);
 
 }

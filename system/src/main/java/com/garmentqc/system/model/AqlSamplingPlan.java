@@ -2,11 +2,17 @@
 package com.garmentqc.system.model;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "aql_sampling_plans", uniqueConstraints = {
         @UniqueConstraint(name = "uk_aql_sampling_code_level", columnNames = { "lot_size_code_id", "aql_level_id" })
 })
+@Getter
+@Setter
+@NoArgsConstructor
 public class AqlSamplingPlan {
 
     @Id
@@ -32,57 +38,5 @@ public class AqlSamplingPlan {
 
     @Column(name = "rejection_number")
     private Integer rejectionNumber;
-
-    public Long getId() {
-        return id;
-    }
-
-    public AqlLotSizeCode getLotSizeCode() {
-        return lotSizeCode;
-    }
-
-    public void setLotSizeCode(AqlLotSizeCode lotSizeCode) {
-        this.lotSizeCode = lotSizeCode;
-    }
-
-    public AqlLevel getAqlLevel() {
-        return aqlLevel;
-    }
-
-    public void setAqlLevel(AqlLevel aqlLevel) {
-        this.aqlLevel = aqlLevel;
-    }
-
-    public String getEffectiveCodeLetter() {
-        return effectiveCodeLetter;
-    }
-
-    public void setEffectiveCodeLetter(String effectiveCodeLetter) {
-        this.effectiveCodeLetter = effectiveCodeLetter;
-    }
-
-    public Integer getSampleSize() {
-        return sampleSize;
-    }
-
-    public void setSampleSize(Integer sampleSize) {
-        this.sampleSize = sampleSize;
-    }
-
-    public Integer getAcceptanceNumber() {
-        return acceptanceNumber;
-    }
-
-    public void setAcceptanceNumber(Integer acceptanceNumber) {
-        this.acceptanceNumber = acceptanceNumber;
-    }
-
-    public Integer getRejectionNumber() {
-        return rejectionNumber;
-    }
-
-    public void setRejectionNumber(Integer rejectionNumber) {
-        this.rejectionNumber = rejectionNumber;
-    }
 
 }

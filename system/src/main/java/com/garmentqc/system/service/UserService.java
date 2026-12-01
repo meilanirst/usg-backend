@@ -4,8 +4,10 @@ package com.garmentqc.system.service;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
@@ -74,16 +76,16 @@ public class UserService {
                 User currentUser = getCurrentUser();
 
                 if (currentUser.getRole() == Role.SUPER_ADMIN) {
-                        return userRepository.findAll(pageable)
-                                        .map(user -> toResponse(user, getUserLines(user)));
+                        return toResponsePage(userRepository.findAll(pageable));
                 }
 
                 if (currentUser.getRole() == Role.ADMIN) {
                         validateAdminSection(currentUser);
 
-                        return userRepository.findBySection(
-                                        currentUser.getSection(),
-                                        pageable).map(user -> toResponse(user, getUserLines(user)));
+                        return toResponsePage(
+                                        userRepository.findBySection(
+                                                        currentUser.getSection(),
+                                                        pageable));
                 }
 
                 throw new BadRequestException("Anda tidak memiliki akses untuk melihat daftar user");
@@ -508,6 +510,33 @@ public class UserService {
                                 .stream()
                                 .map(UserLine::getLine)
                                 .toList();
+        }
+
+        private Page<CreateUserResponse> toResponsePage(Page<User> users) {
+
+                List<String> userIds = users.getContent()
+                                .stream()
+                                .map(User::getId)
+                                .toList();
+
+                Map<String, List<Line>> linesByUser = new HashMap<>();
+
+                if (!userIds.isEmpty()) {
+                        List<UserLine> userLines = userLineRepository
+                                        .findAllWithLineByUserIds(userIds);
+
+                        for (UserLine userLine : userLines) {
+                                linesByUser
+                                                .computeIfAbsent(
+                                                                userLine.getUser().getId(),
+                                                                key -> new java.util.ArrayList<>())
+                                                .add(userLine.getLine());
+                        }
+                }
+
+                return users.map(user -> toResponse(
+                                user,
+                                linesByUser.getOrDefault(user.getId(), List.of())));
         }
 
         private void validateActiveLines(List<Line> lines) {

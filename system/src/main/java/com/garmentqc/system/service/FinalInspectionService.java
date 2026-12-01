@@ -2,6 +2,7 @@
 package com.garmentqc.system.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -17,6 +18,7 @@ import com.garmentqc.system.dto.FinalInspectionLookupResponse;
 import com.garmentqc.system.dto.FinalInspectionProgressResponse;
 import com.garmentqc.system.dto.FinalInspectionRequest;
 import com.garmentqc.system.dto.FinalInspectionResponse;
+import com.garmentqc.system.dto.FinalInspectionResponse.StyleItem;
 import com.garmentqc.system.enums.DefectSeverity;
 import com.garmentqc.system.enums.FinalInspectionPurpose;
 import com.garmentqc.system.enums.FinalInspectionResult;
@@ -55,8 +57,6 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class FinalInspectionService {
-
-        private static final String INSPECTION_LEVEL = "II";
 
         private final FinalInspectionRepository finalInspectionRepository;
         private final AqlLevelRepository aqlLevelRepository;
@@ -218,7 +218,10 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public FinalInspectionProgressResponse getProgressByPoNumber(String poNumber, User currentUser) {
+        public FinalInspectionProgressResponse getProgressByPoNumber(
+                        String poNumber,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 if (poNumber == null || poNumber.isBlank()) {
@@ -227,45 +230,25 @@ public class FinalInspectionService {
 
                 String normalizedPoNumber = poNumber.trim();
 
-                boolean pre20 = finalInspectionRepository.existsByPoNumberAndPurpose(
-                                normalizedPoNumber,
-                                FinalInspectionPurpose.PRE_FINAL_20_PERCENT);
-
-                boolean re20 = finalInspectionRepository.existsByPoNumberAndPurpose(
-                                normalizedPoNumber,
-                                FinalInspectionPurpose.RE_FINAL_20_PERCENT);
-
-                boolean pre60 = finalInspectionRepository.existsByPoNumberAndPurpose(
-                                normalizedPoNumber,
-                                FinalInspectionPurpose.PRE_FINAL_60_PERCENT);
-
-                boolean re60 = finalInspectionRepository.existsByPoNumberAndPurpose(
-                                normalizedPoNumber,
-                                FinalInspectionPurpose.RE_FINAL_60_PERCENT);
-
-                boolean pre80 = finalInspectionRepository.existsByPoNumberAndPurpose(
-                                normalizedPoNumber,
-                                FinalInspectionPurpose.PRE_FINAL_80_PERCENT);
-
-                boolean re80 = finalInspectionRepository.existsByPoNumberAndPurpose(
-                                normalizedPoNumber,
-                                FinalInspectionPurpose.RE_FINAL_80_PERCENT);
+                Set<FinalInspectionPurpose> purposes = new HashSet<>(
+                                finalInspectionRepository.findPurposesByPoNumber(normalizedPoNumber));
 
                 return new FinalInspectionProgressResponse(
                                 normalizedPoNumber,
-                                pre20,
-                                re20,
-                                pre60,
-                                re60,
-                                pre80,
-                                re80);
+                                purposes.contains(FinalInspectionPurpose.PRE_FINAL_20_PERCENT),
+                                purposes.contains(FinalInspectionPurpose.RE_FINAL_20_PERCENT),
+                                purposes.contains(FinalInspectionPurpose.PRE_FINAL_60_PERCENT),
+                                purposes.contains(FinalInspectionPurpose.RE_FINAL_60_PERCENT),
+                                purposes.contains(FinalInspectionPurpose.PRE_FINAL_80_PERCENT),
+                                purposes.contains(FinalInspectionPurpose.RE_FINAL_80_PERCENT));
         }
 
         @Transactional(readOnly = true)
         public Page<FinalInspectionResponse> getAllPaginated(User currentUser, Pageable pageable) {
                 validateFinalSection(currentUser);
 
-                return finalInspectionRepository.findAll(pageable).map(this::toResponse);
+                return finalInspectionRepository.findAll(pageable)
+                                .map(inspection -> toResponse(inspection, false));
         }
 
         @Transactional
@@ -297,7 +280,25 @@ public class FinalInspectionService {
         public FinalInspectionResponse getById(String id, User currentUser) {
                 validateFinalSection(currentUser);
 
-                return toResponse(findInspection(id));
+                if (id == null || id.isBlank()) {
+                        throw new BadRequestException("ID Final Inspection wajib diisi");
+                }
+
+                String inspectionId = id.trim();
+
+                FinalInspection inspection = finalInspectionRepository
+                                .findDetailById(inspectionId)
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Final Inspection tidak ditemukan"));
+                finalInspectionRepository.findWithStylesById(inspectionId);
+
+                finalInspectionRepository.findStylesWithColorsByInspectionId(inspectionId);
+
+                finalInspectionRepository.findWithAccessoriesById(inspectionId);
+
+                finalInspectionRepository.findWithDefectsById(inspectionId);
+
+                return toResponse(inspection);
         }
 
         @Transactional(readOnly = true)
@@ -307,6 +308,26 @@ public class FinalInspectionService {
                 return finalInspectionRepository.findAll().stream()
                                 .map(this::toResponse)
                                 .toList();
+        }
+
+        @Transactional(readOnly = true)
+        public List<FinalInspection> getInspectionsForReport(
+                        LocalDate startDate,
+                        LocalDate endDate,
+                        User currentUser) {
+
+                validateFinalSection(currentUser);
+
+                if (startDate == null || endDate == null) {
+                        throw new IllegalArgumentException("Start date and end date are required");
+                }
+
+                if (startDate.isAfter(endDate)) {
+                        throw new IllegalArgumentException("Start date cannot be after end date");
+                }
+
+                return finalInspectionRepository
+                                .findByInspectionDateBetween(startDate, endDate);
         }
 
         @Transactional
@@ -538,6 +559,21 @@ public class FinalInspectionService {
                                 .orElseThrow(() -> new ResourceNotFoundException("Buyer tidak ditemukan"));
         }
 
+        private String validateInspectionLevel(String inspectionLevel) {
+                if (inspectionLevel == null || inspectionLevel.isBlank()) {
+                        throw new BadRequestException("Inspection level wajib dipilih");
+                }
+
+                String normalized = inspectionLevel.trim().toUpperCase(Locale.ROOT);
+
+                if (!Set.of("I", "II", "III").contains(normalized)) {
+                        throw new BadRequestException(
+                                        "Inspection level hanya boleh I, II, atau III");
+                }
+
+                return normalized;
+        }
+
         private Style validateStyle(String styleId, Buyer buyer) {
                 if (styleId == null || styleId.isBlank()) {
                         throw new BadRequestException("Style wajib dipilih");
@@ -634,10 +670,15 @@ public class FinalInspectionService {
                 // inspection.setTotalInspected(request.getTotalInspected());
                 inspection.setAdditionalComment(normalizeOptional(request.getAdditionalComment()));
                 inspection.setInspectedBy(normalizeOptional(request.getInspectedBy()));
-                inspection.setFinishingIncharge(normalizeOptional(request.getFinishingIncharge()));
+                // inspection.setFinishingIncharge(normalizeOptional(request.getFinishingIncharge()));
         }
 
-        private void applyAqlSampling(FinalInspection inspection, FinalInspectionRequest request) {
+        private void applyAqlSampling(
+                        FinalInspection inspection,
+                        FinalInspectionRequest request) {
+
+                String inspectionLevel = validateInspectionLevel(
+                                request.getInspectionLevel());
 
                 AqlLevel aqlLevel = aqlLevelRepository
                                 .findByAqlValueAndActiveTrue(request.getAqlLevel())
@@ -647,26 +688,23 @@ public class FinalInspectionService {
                 AqlLotSizeCode lotSizeCode = aqlLotSizeCodeRepository
                                 .findByLotSizeAndInspectionLevel(
                                                 inspection.getLotBatchSize(),
-                                                INSPECTION_LEVEL)
+                                                inspectionLevel)
                                 .orElseThrow(() -> new ResourceNotFoundException(
-                                                "Lot/batch size tidak memiliki sampling code"));
+                                                "Lot/batch size tidak memiliki sampling code untuk Inspection Level "
+                                                                + inspectionLevel));
+
+                String samplingCodeLetter = lotSizeCode.getCodeLetter();
 
                 AqlSamplingPlan samplingPlan = aqlSamplingPlanRepository
                                 .findByLotSizeCode_IdAndAqlLevel_Id(
                                                 lotSizeCode.getId(),
                                                 aqlLevel.getId())
                                 .orElseThrow(() -> new ResourceNotFoundException(
-                                                "AQL sampling plan tidak ditemukan untuk kombinasi lot size dan AQL tersebut"));
+                                                "AQL sampling plan tidak ditemukan untuk kombinasi lot size, inspection level, dan AQL tersebut"));
 
-                String effectiveCodeLetter = samplingPlan.getEffectiveCodeLetter();
-
-                if (effectiveCodeLetter == null || effectiveCodeLetter.isBlank()) {
-                        effectiveCodeLetter = lotSizeCode.getCodeLetter();
-                }
-
+                inspection.setInspectionLevel(inspectionLevel);
                 inspection.setAqlLevel(aqlLevel.getAqlValue());
-                inspection.setLotBatchSize(calculateLotBatchSize(request.getStyles()));
-                inspection.setSamplingCodeLetter(effectiveCodeLetter);
+                inspection.setSamplingCodeLetter(samplingCodeLetter);
                 inspection.setSamplingSampleSize(samplingPlan.getSampleSize());
                 inspection.setAcceptanceNumber(samplingPlan.getAcceptanceNumber());
                 inspection.setRejectionNumber(samplingPlan.getRejectionNumber());
@@ -918,6 +956,13 @@ public class FinalInspectionService {
         }
 
         private FinalInspectionResponse toResponse(FinalInspection inspection) {
+                return toResponse(inspection, true);
+        }
+
+        private FinalInspectionResponse toResponse(
+                        FinalInspection inspection,
+                        boolean includeDetails) {
+
                 FinalInspectionResponse response = new FinalInspectionResponse();
 
                 response.setId(inspection.getId());
@@ -935,9 +980,11 @@ public class FinalInspectionService {
                 response.setPurposeLabel(inspection.getPurpose() != null
                                 ? inspection.getPurpose().getLabel()
                                 : null);
+
                 response.setLotBatchSize(inspection.getLotBatchSize());
                 response.setAqlLevel(inspection.getAqlLevel());
                 response.setSamplingCodeLetter(inspection.getSamplingCodeLetter());
+                response.setInspectionLevel(inspection.getInspectionLevel());
                 response.setSamplingSampleSize(inspection.getSamplingSampleSize());
                 response.setAcceptanceNumber(inspection.getAcceptanceNumber());
                 response.setRejectionNumber(inspection.getRejectionNumber());
@@ -946,18 +993,26 @@ public class FinalInspectionService {
                 response.setTotalMajor(inspection.getTotalMajor());
                 response.setTotalMinor(inspection.getTotalMinor());
                 response.setTotalDefect(inspection.getTotalDefect());
+
                 response.setAdditionalComment(inspection.getAdditionalComment());
                 response.setInspectionResult(inspection.getInspectionResult());
                 response.setInspectedBy(inspection.getInspectedBy());
-                response.setFinishingIncharge(inspection.getFinishingIncharge());
-                response.setStyles(toStyleResponses(inspection.getStyles()));
-                response.setAccessories(toAccessoryResponses(inspection.getAccessories()));
-                response.setDefects(toDefectResponses(inspection.getDefects()));
+                // response.setFinishingIncharge(inspection.getFinishingIncharge());
+
+                if (includeDetails) {
+                        response.setStyles(toStyleResponses(inspection.getStyles()));
+                        response.setAccessories(toAccessoryResponses(inspection.getAccessories()));
+                        response.setDefects(toDefectResponses(inspection.getDefects()));
+                } else {
+                        response.setStyles(List.of());
+                        response.setAccessories(List.of());
+                        response.setDefects(List.of());
+                }
 
                 return response;
         }
 
-        private List<FinalInspectionResponse.StyleItem> toStyleResponses(List<FinalInspectionStyle> styles) {
+        private List<StyleItem> toStyleResponses(List<FinalInspectionStyle> styles) {
                 if (styles == null) {
                         return List.of();
                 }

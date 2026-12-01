@@ -22,11 +22,13 @@ import lombok.Setter;
         @UniqueConstraint(name = "uk_final_inspection_accessory", columnNames = { "final_inspection_id",
                 "accessory_id" })
 })
+
 @Getter
 @Setter
 @NoArgsConstructor
 public class FinalInspectionAccessory extends BaseEntity {
 
+    
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "final_inspection_id", nullable = false)
     private FinalInspection finalInspection;

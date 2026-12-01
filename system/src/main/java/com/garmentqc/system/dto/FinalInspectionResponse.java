@@ -49,6 +49,8 @@ public class FinalInspectionResponse {
 
     private String samplingCodeLetter;
 
+    private String inspectionLevel;
+
     private Integer samplingSampleSize;
 
     private Integer acceptanceNumber;
@@ -143,5 +145,5 @@ public class FinalInspectionResponse {
 
     private String inspectedBy;
 
-    private String finishingIncharge;
+    //private String finishingIncharge;
 }

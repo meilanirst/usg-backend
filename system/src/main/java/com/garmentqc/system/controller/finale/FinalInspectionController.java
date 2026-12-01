@@ -8,6 +8,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -22,11 +23,13 @@ import com.garmentqc.system.dto.FinalInspectionProgressResponse;
 import com.garmentqc.system.dto.FinalInspectionReportResponse;
 import com.garmentqc.system.dto.FinalInspectionRequest;
 import com.garmentqc.system.dto.FinalInspectionResponse;
+import com.garmentqc.system.model.FinalInspection;
 import com.garmentqc.system.model.User;
 import com.garmentqc.system.service.BuyerService;
 import com.garmentqc.system.service.FinalInspectionExcelService;
 import com.garmentqc.system.service.FinalInspectionReportService;
 import com.garmentqc.system.service.FinalInspectionService;
+import com.garmentqc.system.service.FinalInspectionSummaryService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +43,7 @@ public class FinalInspectionController {
     private final FinalInspectionService finalInspectionService;
     private final FinalInspectionReportService finalInspectionReportService;
     private final FinalInspectionExcelService finalInspectionExcelService;
+    private final FinalInspectionSummaryService summaryService;
     private final BuyerService buyerService;
 
     @PostMapping
@@ -169,6 +173,39 @@ public class FinalInspectionController {
         String fileName = safePo.isBlank()
                 ? "final-inspection.xlsx"
                 : "Final-Inspection-" + safePo + ".xlsx";
+
+        return ResponseEntity.ok()
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(fileName, StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(excel);
+    }
+
+    @GetMapping("/reports/export")
+    public ResponseEntity<byte[]> exportReport(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+
+            @AuthenticationPrincipal User currentUser) throws IOException {
+
+        List<FinalInspection> inspections = finalInspectionService.getInspectionsForReport(
+                startDate,
+                endDate,
+                currentUser);
+
+        byte[] excel = summaryService.generateReportExcel(
+                inspections,
+                startDate,
+                endDate);
+
+        String fileName = "Final-Inspection-Report-"
+                + startDate + "-to-" + endDate + ".xlsx";
 
         return ResponseEntity.ok()
                 .header(

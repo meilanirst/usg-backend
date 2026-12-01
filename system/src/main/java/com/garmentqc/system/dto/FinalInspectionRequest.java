@@ -44,6 +44,9 @@ public class FinalInspectionRequest {
     @Positive
     private BigDecimal aqlLevel;
 
+    @NotNull
+    private String inspectionLevel;
+
     @PositiveOrZero
     private Integer cartonSampling;
 
@@ -117,5 +120,5 @@ public class FinalInspectionRequest {
 
     private String inspectedBy;
 
-    private String finishingIncharge;
+    //private String finishingIncharge;
 }

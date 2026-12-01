@@ -2,11 +2,19 @@
 package com.garmentqc.system.model;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "aql_lot_size_codes", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_aql_lot_size_range", columnNames = { "min_lot_size", "max_lot_size" })
+        @UniqueConstraint(name = "uk_aql_lot_size_range_level", columnNames = { "min_lot_size", "max_lot_size",
+                "inspection_level"
+        })
 })
+@Getter
+@Setter
+@NoArgsConstructor
 public class AqlLotSizeCode {
 
     @Id
@@ -28,47 +36,6 @@ public class AqlLotSizeCode {
     @Column(name = "sample_size", nullable = false)
     private Integer sampleSize;
 
-    public Long getId() {
-        return id;
-    }
-
-    public Integer getMinLotSize() {
-        return minLotSize;
-    }
-
-    public void setMinLotSize(Integer minLotSize) {
-        this.minLotSize = minLotSize;
-    }
-
-    public Integer getMaxLotSize() {
-        return maxLotSize;
-    }
-
-    public void setMaxLotSize(Integer maxLotSize) {
-        this.maxLotSize = maxLotSize;
-    }
-
-    public String getInspectionLevel() {
-        return inspectionLevel;
-    }
-
-    public void setInspectionLevel(String inspectionLevel) {
-        this.inspectionLevel = inspectionLevel;
-    }
-
-    public String getCodeLetter() {
-        return codeLetter;
-    }
-
-    public void setCodeLetter(String codeLetter) {
-        this.codeLetter = codeLetter;
-    }
-
-    public Integer getSampleSize() {
-        return sampleSize;
-    }
-
-    public void setSampleSize(Integer sampleSize) {
-        this.sampleSize = sampleSize;
-    }
+    @Column(name = "sample_size_code_letter", nullable = false)
+    private String sampleSizeCodeLetter;
 }
