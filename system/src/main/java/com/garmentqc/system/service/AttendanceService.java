@@ -114,7 +114,7 @@ public class AttendanceService {
                 }
 
                 // if (workingMinutes >= 510) {
-                //         return 30;
+                // return 30;
                 // }
 
                 return 30;
@@ -274,6 +274,7 @@ public class AttendanceService {
                                         assignmentRepository.save(assignment);
                                 });
 
+                attendance.setCheckOutAt(now);
                 attendance.setCheckOutLatitude(request.getLatitude());
                 attendance.setCheckOutLongitude(request.getLongitude());
                 attendance.setCheckOutAccuracy(request.getAccuracy());
