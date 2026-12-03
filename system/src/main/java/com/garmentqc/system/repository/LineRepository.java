@@ -9,6 +9,7 @@ import com.garmentqc.system.enums.Section;
 import com.garmentqc.system.model.Line;
 
 public interface LineRepository extends JpaRepository<Line, String> {
+
     List<Line> findBySection(String section);
 
     boolean existsByNameAndSection(String name, Section section);
@@ -19,4 +20,5 @@ public interface LineRepository extends JpaRepository<Line, String> {
 
     Optional<Line> findByIdAndSectionAndActiveTrue(String id, Section section);
 
+    List<Line> findByActiveTrueOrderByNameAsc();
 }

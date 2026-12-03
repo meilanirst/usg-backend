@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -23,6 +24,8 @@ import com.garmentqc.system.dto.FinalInspectionProgressResponse;
 import com.garmentqc.system.dto.FinalInspectionReportResponse;
 import com.garmentqc.system.dto.FinalInspectionRequest;
 import com.garmentqc.system.dto.FinalInspectionResponse;
+import com.garmentqc.system.enums.FinalInspectionPurpose;
+import com.garmentqc.system.enums.FinalInspectionResult;
 import com.garmentqc.system.model.FinalInspection;
 import com.garmentqc.system.model.User;
 import com.garmentqc.system.service.BuyerService;
@@ -40,182 +43,201 @@ import lombok.RequiredArgsConstructor;
 @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN', 'USER')")
 public class FinalInspectionController {
 
-    private final FinalInspectionService finalInspectionService;
-    private final FinalInspectionReportService finalInspectionReportService;
-    private final FinalInspectionExcelService finalInspectionExcelService;
-    private final FinalInspectionSummaryService summaryService;
-    private final BuyerService buyerService;
+        private final FinalInspectionService finalInspectionService;
+        private final FinalInspectionReportService finalInspectionReportService;
+        private final FinalInspectionExcelService finalInspectionExcelService;
+        private final FinalInspectionSummaryService summaryService;
+        private final BuyerService buyerService;
 
-    @PostMapping
-    public ResponseEntity<FinalInspectionResponse> create(@Valid @RequestBody FinalInspectionRequest request,
-            @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(finalInspectionService.create(request, currentUser));
-    }
+        @PostMapping
+        public ResponseEntity<FinalInspectionResponse> create(@Valid @RequestBody FinalInspectionRequest request,
+                        @AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.status(HttpStatus.CREATED)
+                                .body(finalInspectionService.create(request, currentUser));
+        }
 
-    @GetMapping("/all")
-    public ResponseEntity<List<FinalInspectionResponse>> getAll(@AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(finalInspectionService.getAll(currentUser));
-    }
+        @GetMapping("/all")
+        public ResponseEntity<List<FinalInspectionResponse>> getAll(@AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.ok(finalInspectionService.getAll(currentUser));
+        }
 
-    @GetMapping("/{id}")
-    public ResponseEntity<FinalInspectionResponse> getById(@PathVariable String id,
-            @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(finalInspectionService.getById(id, currentUser));
-    }
+        @GetMapping("/{id}")
+        public ResponseEntity<FinalInspectionResponse> getById(@PathVariable String id,
+                        @AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.ok(finalInspectionService.getById(id, currentUser));
+        }
 
-    @GetMapping("/paginated")
-    public ResponseEntity<Page<FinalInspectionResponse>> getAllPaginated(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size,
-            @RequestParam(defaultValue = "createdAt") String sortBy,
-            @RequestParam(defaultValue = "DESC") Sort.Direction direction,
-            @AuthenticationPrincipal User currentUser) {
+        @GetMapping("/paginated")
+        public ResponseEntity<Page<FinalInspectionResponse>> getAllPaginated(
+                        @RequestParam(required = false) LocalDate startDate,
+                        @RequestParam(required = false) LocalDate endDate,
+                        @RequestParam(required = false) FinalInspectionPurpose purpose,
+                        @RequestParam(required = false) String buyerId,
+                        @RequestParam(required = false) String poNumber,
+                        @RequestParam(required = false) FinalInspectionResult inspectionResult,
+                        @RequestParam(required = false) String keyword,
 
-        Pageable pageable = org.springframework.data.domain.PageRequest.of(
-                page,
-                size,
-                Sort.by(direction, sortBy));
+                        @RequestParam(defaultValue = "0") int page,
+                        @RequestParam(defaultValue = "10") int size,
+                        @RequestParam(defaultValue = "createdAt") String sortBy,
+                        @RequestParam(defaultValue = "DESC") Sort.Direction direction,
 
-        return ResponseEntity.ok(
-                finalInspectionService.getAllPaginated(currentUser, pageable));
-    }
+                        @AuthenticationPrincipal User currentUser) {
 
-    @PutMapping("/{id}")
-    public ResponseEntity<FinalInspectionResponse> update(@PathVariable String id,
-            @Valid @RequestBody FinalInspectionRequest request, @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(finalInspectionService.update(id, request, currentUser));
-    }
+                Pageable pageable = PageRequest.of(
+                                page,
+                                size,
+                                Sort.by(direction, sortBy));
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable String id, @AuthenticationPrincipal User currentUser) {
-        finalInspectionService.delete(id, currentUser);
-        return ResponseEntity.noContent().build();
-    }
+                return ResponseEntity.ok(
+                                finalInspectionService.getAllPaginated(
+                                                currentUser,
+                                                startDate,
+                                                endDate,
+                                                purpose,
+                                                buyerId,
+                                                poNumber,
+                                                inspectionResult,
+                                                keyword,
+                                                pageable));
+        }
 
-    @GetMapping("/search/accessories")
-    public ResponseEntity<List<FinalInspectionLookupResponse>> getAccessories(
-            @RequestParam(required = false) String keyword, @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(finalInspectionService.getAccessories(keyword, currentUser));
-    }
+        @PutMapping("/{id}")
+        public ResponseEntity<FinalInspectionResponse> update(@PathVariable String id,
+                        @Valid @RequestBody FinalInspectionRequest request, @AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.ok(finalInspectionService.update(id, request, currentUser));
+        }
 
-    @GetMapping("/search/defects")
-    public ResponseEntity<List<FinalInspectionLookupResponse>> getFinalDefects(
-            @RequestParam(required = false) String keyword, @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(finalInspectionService.getFinalDefects(keyword, currentUser));
-    }
+        @DeleteMapping("/{id}")
+        public ResponseEntity<Void> delete(@PathVariable String id, @AuthenticationPrincipal User currentUser) {
+                finalInspectionService.delete(id, currentUser);
+                return ResponseEntity.noContent().build();
+        }
 
-    @GetMapping("/progress")
-    public ResponseEntity<FinalInspectionProgressResponse> getProgress(@RequestParam String poNumber,
-            @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(finalInspectionService.getProgressByPoNumber(poNumber, currentUser));
-    }
+        @GetMapping("/search/accessories")
+        public ResponseEntity<List<FinalInspectionLookupResponse>> getAccessories(
+                        @RequestParam(required = false) String keyword, @AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.ok(finalInspectionService.getAccessories(keyword, currentUser));
+        }
 
-    @GetMapping("/search/buyers")
-    public ResponseEntity<List<FinalInspectionLookupResponse>> getBuyers(
-            @RequestParam(required = false) String keyword,
-            @AuthenticationPrincipal User currentUser) {
+        @GetMapping("/search/defects")
+        public ResponseEntity<List<FinalInspectionLookupResponse>> getFinalDefects(
+                        @RequestParam(required = false) String keyword, @AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.ok(finalInspectionService.getFinalDefects(keyword, currentUser));
+        }
 
-        return ResponseEntity.ok(
-                finalInspectionService.getBuyers(keyword, currentUser));
-    }
+        @GetMapping("/progress")
+        public ResponseEntity<FinalInspectionProgressResponse> getProgress(@RequestParam String poNumber,
+                        @AuthenticationPrincipal User currentUser) {
+                return ResponseEntity.ok(finalInspectionService.getProgressByPoNumber(poNumber, currentUser));
+        }
 
-    @GetMapping("/search/styles")
-    public ResponseEntity<List<FinalInspectionLookupResponse>> getStyles(
-            @RequestParam String buyerId,
-            @RequestParam(required = false) String keyword,
-            @AuthenticationPrincipal User currentUser) {
+        @GetMapping("/search/buyers")
+        public ResponseEntity<List<FinalInspectionLookupResponse>> getBuyers(
+                        @RequestParam(required = false) String keyword,
+                        @AuthenticationPrincipal User currentUser) {
 
-        return ResponseEntity.ok(
-                finalInspectionService.getStyles(buyerId, keyword, currentUser));
-    }
+                return ResponseEntity.ok(
+                                finalInspectionService.getBuyers(keyword, currentUser));
+        }
 
-    @GetMapping("/search/colors")
-    public ResponseEntity<List<FinalInspectionLookupResponse>> getColors(
-            @RequestParam String styleId,
-            @RequestParam(required = false) String keyword,
-            @AuthenticationPrincipal User currentUser) {
+        @GetMapping("/search/styles")
+        public ResponseEntity<List<FinalInspectionLookupResponse>> getStyles(
+                        @RequestParam String buyerId,
+                        @RequestParam(required = false) String keyword,
+                        @AuthenticationPrincipal User currentUser) {
 
-        return ResponseEntity.ok(
-                finalInspectionService.getColors(styleId, keyword, currentUser));
-    }
+                return ResponseEntity.ok(
+                                finalInspectionService.getStyles(buyerId, keyword, currentUser));
+        }
 
-    @GetMapping("/reports/daily")
-    public ResponseEntity<FinalInspectionReportResponse> getDailyReport(@RequestParam LocalDate date) {
-        return ResponseEntity.ok(finalInspectionReportService.getDailyReport(date));
-    }
+        @GetMapping("/search/colors")
+        public ResponseEntity<List<FinalInspectionLookupResponse>> getColors(
+                        @RequestParam String styleId,
+                        @RequestParam(required = false) String keyword,
+                        @AuthenticationPrincipal User currentUser) {
 
-    @GetMapping("/reports/weekly")
-    public ResponseEntity<FinalInspectionReportResponse> getWeeklyReport(@RequestParam LocalDate date) {
-        return ResponseEntity.ok(finalInspectionReportService.getWeeklyReport(date));
-    }
+                return ResponseEntity.ok(
+                                finalInspectionService.getColors(styleId, keyword, currentUser));
+        }
 
-    @GetMapping("/reports/monthly")
-    public ResponseEntity<FinalInspectionReportResponse> getMonthlyReport(@RequestParam int year,
-            @RequestParam int month) {
-        return ResponseEntity.ok(finalInspectionReportService.getMonthlyReport(year, month));
-    }
+        @GetMapping("/reports/daily")
+        public ResponseEntity<FinalInspectionReportResponse> getDailyReport(@RequestParam LocalDate date) {
+                return ResponseEntity.ok(finalInspectionReportService.getDailyReport(date));
+        }
 
-    @GetMapping("/{id}/export")
-    public ResponseEntity<byte[]> exportExcel(
-            @PathVariable String id,
-            @AuthenticationPrincipal User currentUser) throws IOException {
+        @GetMapping("/reports/weekly")
+        public ResponseEntity<FinalInspectionReportResponse> getWeeklyReport(@RequestParam LocalDate date) {
+                return ResponseEntity.ok(finalInspectionReportService.getWeeklyReport(date));
+        }
 
-        FinalInspectionResponse inspection = finalInspectionService.getById(id, currentUser);
+        @GetMapping("/reports/monthly")
+        public ResponseEntity<FinalInspectionReportResponse> getMonthlyReport(@RequestParam int year,
+                        @RequestParam int month) {
+                return ResponseEntity.ok(finalInspectionReportService.getMonthlyReport(year, month));
+        }
 
-        byte[] excel = finalInspectionExcelService.generateExcel(inspection);
+        @GetMapping("/{id}/export")
+        public ResponseEntity<byte[]> exportExcel(
+                        @PathVariable String id,
+                        @AuthenticationPrincipal User currentUser) throws IOException {
 
-        String poNumber = inspection.getPoNumber() != null
-                ? inspection.getPoNumber().trim()
-                : "";
+                FinalInspectionResponse inspection = finalInspectionService.getById(id, currentUser);
 
-        String safePo = poNumber.replaceAll("[\\\\/:*?\"<>|\\s]+", "-");
+                byte[] excel = finalInspectionExcelService.generateExcel(inspection);
 
-        String fileName = safePo.isBlank()
-                ? "final-inspection.xlsx"
-                : "Final-Inspection-" + safePo + ".xlsx";
+                String poNumber = inspection.getPoNumber() != null
+                                ? inspection.getPoNumber().trim()
+                                : "";
 
-        return ResponseEntity.ok()
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(fileName, StandardCharsets.UTF_8)
-                                .build()
-                                .toString())
-                .contentType(MediaType.parseMediaType(
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(excel);
-    }
+                String safePo = poNumber.replaceAll("[\\\\/:*?\"<>|\\s]+", "-");
 
-    @GetMapping("/reports/export")
-    public ResponseEntity<byte[]> exportReport(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                String fileName = safePo.isBlank()
+                                ? "final-inspection.xlsx"
+                                : "Final-Inspection-" + safePo + ".xlsx";
 
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                return ResponseEntity.ok()
+                                .header(
+                                                HttpHeaders.CONTENT_DISPOSITION,
+                                                ContentDisposition.attachment()
+                                                                .filename(fileName, StandardCharsets.UTF_8)
+                                                                .build()
+                                                                .toString())
+                                .contentType(MediaType.parseMediaType(
+                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                                .body(excel);
+        }
 
-            @AuthenticationPrincipal User currentUser) throws IOException {
+        @GetMapping("/reports/export")
+        public ResponseEntity<byte[]> exportReport(
+                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
 
-        List<FinalInspection> inspections = finalInspectionService.getInspectionsForReport(
-                startDate,
-                endDate,
-                currentUser);
+                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
 
-        byte[] excel = summaryService.generateReportExcel(
-                inspections,
-                startDate,
-                endDate);
+                        @AuthenticationPrincipal User currentUser) throws IOException {
 
-        String fileName = "Final-Inspection-Report-"
-                + startDate + "-to-" + endDate + ".xlsx";
+                List<FinalInspection> inspections = finalInspectionService.getInspectionsForReport(
+                                startDate,
+                                endDate,
+                                currentUser);
 
-        return ResponseEntity.ok()
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(fileName, StandardCharsets.UTF_8)
-                                .build()
-                                .toString())
-                .contentType(MediaType.parseMediaType(
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(excel);
-    }
+                byte[] excel = summaryService.generateReportExcel(
+                                inspections,
+                                startDate,
+                                endDate);
+
+                String fileName = "Final-Inspection-Report-"
+                                + startDate + "-to-" + endDate + ".xlsx";
+
+                return ResponseEntity.ok()
+                                .header(
+                                                HttpHeaders.CONTENT_DISPOSITION,
+                                                ContentDisposition.attachment()
+                                                                .filename(fileName, StandardCharsets.UTF_8)
+                                                                .build()
+                                                                .toString())
+                                .contentType(MediaType.parseMediaType(
+                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                                .body(excel);
+        }
 }

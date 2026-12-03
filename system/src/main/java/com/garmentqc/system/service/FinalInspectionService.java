@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
@@ -70,12 +71,17 @@ public class FinalInspectionService {
         private final EntityManager entityManager;
 
         @Transactional(readOnly = true)
-        public List<FinalInspectionLookupResponse> getAccessories(String keyword, User currentUser) {
+        public List<FinalInspectionLookupResponse> getAccessories(
+                        String keyword,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 List<Accessory> accessories;
+
                 if (keyword == null || keyword.isBlank()) {
-                        accessories = accessoryRepository.findByActiveTrueOrderByCategoryAscSortOrderAscNameAsc();
+                        accessories = accessoryRepository
+                                        .findByActiveTrueOrderByCategoryAscSortOrderAscNameAsc();
                 } else {
                         accessories = accessoryRepository
                                         .findByActiveTrueAndNameContainingIgnoreCaseOrderByCategoryAscSortOrderAscNameAsc(
@@ -95,14 +101,18 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public List<FinalInspectionLookupResponse> getFinalDefects(String keyword, User currentUser) {
+        public List<FinalInspectionLookupResponse> getFinalDefects(
+                        String keyword,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 List<DefectType> defects = new ArrayList<>();
+
                 if (keyword == null || keyword.isBlank()) {
-                        // defects.addAll(defectTypeRepository.findBySectionAndActiveTrueOrderByNameAsc(Section.FINAL));
-                        defects.addAll(defectTypeRepository
-                                        .findBySectionAndActiveTrueOrderByNameAsc(Section.FINISHING));
+                        defects.addAll(
+                                        defectTypeRepository
+                                                        .findBySectionAndActiveTrueOrderByNameAsc(Section.FINISHING));
                 } else {
                         String normalizedKeyword = keyword.trim();
 
@@ -136,7 +146,10 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public List<FinalInspectionLookupResponse> getBuyers(String keyword, User currentUser) {
+        public List<FinalInspectionLookupResponse> getBuyers(
+                        String keyword,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 String normalizedKeyword = normalizeKeyword(keyword);
@@ -154,7 +167,11 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public List<FinalInspectionLookupResponse> getStyles(String buyerId, String keyword, User currentUser) {
+        public List<FinalInspectionLookupResponse> getStyles(
+                        String buyerId,
+                        String keyword,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 if (buyerId == null || buyerId.isBlank()) {
@@ -162,7 +179,6 @@ public class FinalInspectionService {
                 }
 
                 Buyer buyer = validateBuyer(buyerId);
-
                 String normalizedKeyword = normalizeKeyword(keyword);
 
                 return styleRepository.findAll().stream()
@@ -180,7 +196,11 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public List<FinalInspectionLookupResponse> getColors(String styleId, String keyword, User currentUser) {
+        public List<FinalInspectionLookupResponse> getColors(
+                        String styleId,
+                        String keyword,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 if (styleId == null || styleId.isBlank()) {
@@ -230,8 +250,19 @@ public class FinalInspectionService {
 
                 String normalizedPoNumber = poNumber.trim();
 
-                Set<FinalInspectionPurpose> purposes = new HashSet<>(
-                                finalInspectionRepository.findPurposesByPoNumber(normalizedPoNumber));
+                List<FinalInspectionPurpose> inspectionPurposes;
+
+                if (isFinishingUser(currentUser)) {
+                        inspectionPurposes = finalInspectionRepository
+                                        .findPurposesByPoNumberAndCreatedById(
+                                                        normalizedPoNumber,
+                                                        currentUser.getId());
+                } else {
+                        inspectionPurposes = finalInspectionRepository
+                                        .findPurposesByPoNumber(normalizedPoNumber);
+                }
+
+                Set<FinalInspectionPurpose> purposes = new HashSet<>(inspectionPurposes);
 
                 return new FinalInspectionProgressResponse(
                                 normalizedPoNumber,
@@ -244,15 +275,57 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public Page<FinalInspectionResponse> getAllPaginated(User currentUser, Pageable pageable) {
+        public Page<FinalInspectionResponse> getAllPaginated(
+                        User currentUser,
+                        LocalDate startDate,
+                        LocalDate endDate,
+                        FinalInspectionPurpose purpose,
+                        String buyerId,
+                        String poNumber,
+                        FinalInspectionResult inspectionResult,
+                        String keyword,
+                        Pageable pageable) {
+
                 validateFinalSection(currentUser);
 
-                return finalInspectionRepository.findAll(pageable)
+                if (startDate != null && endDate != null
+                                && startDate.isAfter(endDate)) {
+                        throw new BadRequestException(
+                                        "Tanggal mulai tidak boleh melebihi tanggal akhir");
+                }
+
+                String createdById = isFinishingUser(currentUser)
+                                ? currentUser.getId()
+                                : null;
+
+                String normalizedBuyerId = normalizeOptional(buyerId);
+
+                String normalizedPoNumber = poNumber == null
+                                ? ""
+                                : poNumber.trim().toLowerCase(Locale.ROOT);
+
+                String normalizedKeyword = keyword == null
+                                ? ""
+                                : keyword.trim().toLowerCase(Locale.ROOT);
+
+                return finalInspectionRepository.findFiltered(
+                                startDate,
+                                endDate,
+                                purpose,
+                                normalizedBuyerId,
+                                normalizedPoNumber,
+                                inspectionResult,
+                                normalizedKeyword,
+                                createdById,
+                                pageable)
                                 .map(inspection -> toResponse(inspection, false));
         }
 
         @Transactional
-        public FinalInspectionResponse create(FinalInspectionRequest request, User currentUser) {
+        public FinalInspectionResponse create(
+                        FinalInspectionRequest request,
+                        User currentUser) {
+
                 validateRequest(request);
                 validateFinalSection(currentUser);
 
@@ -261,6 +334,9 @@ public class FinalInspectionService {
                 validateBuyerStyleColor(request);
 
                 FinalInspection inspection = new FinalInspection();
+
+                inspection.setCreatedBy(currentUser);
+                inspection.setUpdatedBy(currentUser);
 
                 applyRequestFields(inspection, request);
                 applyAqlSampling(inspection, request);
@@ -277,7 +353,10 @@ public class FinalInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public FinalInspectionResponse getById(String id, User currentUser) {
+        public FinalInspectionResponse getById(
+                        String id,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 if (id == null || id.isBlank()) {
@@ -290,12 +369,12 @@ public class FinalInspectionService {
                                 .findDetailById(inspectionId)
                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                 "Final Inspection tidak ditemukan"));
+
+                validateInspectionOwnership(inspection, currentUser);
+
                 finalInspectionRepository.findWithStylesById(inspectionId);
-
                 finalInspectionRepository.findStylesWithColorsByInspectionId(inspectionId);
-
                 finalInspectionRepository.findWithAccessoriesById(inspectionId);
-
                 finalInspectionRepository.findWithDefectsById(inspectionId);
 
                 return toResponse(inspection);
@@ -303,9 +382,19 @@ public class FinalInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionResponse> getAll(User currentUser) {
+
                 validateFinalSection(currentUser);
 
-                return finalInspectionRepository.findAll().stream()
+                List<FinalInspection> inspections;
+
+                if (isFinishingUser(currentUser)) {
+                        inspections = finalInspectionRepository
+                                        .findByCreatedBy_Id(currentUser.getId());
+                } else {
+                        inspections = finalInspectionRepository.findAll();
+                }
+
+                return inspections.stream()
                                 .map(this::toResponse)
                                 .toList();
         }
@@ -319,11 +408,21 @@ public class FinalInspectionService {
                 validateFinalSection(currentUser);
 
                 if (startDate == null || endDate == null) {
-                        throw new IllegalArgumentException("Start date and end date are required");
+                        throw new IllegalArgumentException(
+                                        "Start date and end date are required");
                 }
 
                 if (startDate.isAfter(endDate)) {
-                        throw new IllegalArgumentException("Start date cannot be after end date");
+                        throw new IllegalArgumentException(
+                                        "Start date cannot be after end date");
+                }
+
+                if (isFinishingUser(currentUser)) {
+                        return finalInspectionRepository
+                                        .findByInspectionDateBetweenAndCreatedBy_Id(
+                                                        startDate,
+                                                        endDate,
+                                                        currentUser.getId());
                 }
 
                 return finalInspectionRepository
@@ -331,11 +430,19 @@ public class FinalInspectionService {
         }
 
         @Transactional
-        public FinalInspectionResponse update(String id, FinalInspectionRequest request, User currentUser) {
+        public FinalInspectionResponse update(
+                        String id,
+                        FinalInspectionRequest request,
+                        User currentUser) {
+
                 validateFinalSection(currentUser);
                 validateRequest(request);
 
                 FinalInspection inspection = findInspection(id);
+
+                validateInspectionOwnership(inspection, currentUser);
+
+                inspection.setUpdatedBy(currentUser);
 
                 validateReFinalPrerequisite(request, inspection.getId());
                 validatePreFinalUnique(request, inspection.getId());
@@ -357,14 +464,18 @@ public class FinalInspectionService {
 
         @Transactional
         public void delete(String id, User currentUser) {
+
                 validateFinalSection(currentUser);
 
                 FinalInspection inspection = findInspection(id);
+
+                validateInspectionOwnership(inspection, currentUser);
 
                 finalInspectionRepository.delete(inspection);
         }
 
         private void validateFinalSection(User user) {
+
                 if (user == null || user.getRole() == null) {
                         throw new UnauthorizedException("Akses ditolak");
                 }
@@ -379,12 +490,26 @@ public class FinalInspectionService {
                         throw new UnauthorizedException("Akses ditolak");
                 }
 
-                if (user.getSection() == null || !"FINAL".equals(user.getSection().name())) {
-                        throw new UnauthorizedException("Akses hanya untuk pengguna section FINAL");
+                if (user.getSection() == null) {
+                        throw new UnauthorizedException("Akses ditolak");
+                }
+
+                String section = user.getSection().name();
+
+                if ("ADMIN".equals(role) && !"FINAL".equals(section)) {
+                        throw new UnauthorizedException(
+                                        "Akses hanya untuk ADMIN section FINAL");
+                }
+
+                if ("USER".equals(role)
+                                && !"FINAL".equals(section)) {
+                        throw new UnauthorizedException(
+                                        "Akses hanya untuk USER section FINAL atau FINISHING");
                 }
         }
 
         private void validateRequest(FinalInspectionRequest request) {
+
                 if (request == null) {
                         throw new BadRequestException("Request body wajib diisi");
                 }
@@ -401,23 +526,23 @@ public class FinalInspectionService {
                         throw new BadRequestException("Purpose wajib dipilih");
                 }
 
-                if (request.getAqlLevel() == null || request.getAqlLevel().compareTo(BigDecimal.ZERO) <= 0) {
-                        throw new BadRequestException("AQL level wajib diisi dengan benar");
+                if (request.getAqlLevel() == null
+                                || request.getAqlLevel().compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new BadRequestException(
+                                        "AQL level wajib diisi dengan benar");
                 }
 
-                if (request.getCartonSampling() != null && request.getCartonSampling() < 0) {
-                        throw new BadRequestException("Carton sampling tidak boleh negatif");
+                if (request.getCartonSampling() != null
+                                && request.getCartonSampling() < 0) {
+                        throw new BadRequestException(
+                                        "Carton sampling tidak boleh negatif");
                 }
-
-                // if (request.getTotalInspected() != null
-                // && request.getTotalInspected() < 0) {
-
-                // throw new BadRequestException(
-                // "Total inspected tidak boleh negatif");
-                // }
         }
 
-        private void validatePreFinalUnique(FinalInspectionRequest request, String currentInspectionId) {
+        private void validatePreFinalUnique(
+                        FinalInspectionRequest request,
+                        String currentInspectionId) {
+
                 FinalInspectionPurpose purpose = request.getPurpose();
 
                 if (purpose != FinalInspectionPurpose.PRE_FINAL_20_PERCENT
@@ -429,7 +554,8 @@ public class FinalInspectionService {
                 String poNumber = request.getPoNumber();
 
                 if (poNumber == null || poNumber.isBlank()) {
-                        throw new BadRequestException("PO Number wajib diisi untuk proses Pre-Final");
+                        throw new BadRequestException(
+                                        "PO Number wajib diisi untuk proses Pre-Final");
                 }
 
                 String normalizedPoNumber = poNumber.trim();
@@ -437,23 +563,31 @@ public class FinalInspectionService {
                 boolean alreadyExists;
 
                 if (currentInspectionId == null) {
-                        alreadyExists = finalInspectionRepository.existsByPoNumberAndPurpose(normalizedPoNumber,
-                                        purpose);
+                        alreadyExists = finalInspectionRepository
+                                        .existsByPoNumberAndPurpose(
+                                                        normalizedPoNumber,
+                                                        purpose);
                 } else {
-                        alreadyExists = finalInspectionRepository.existsByPoNumberAndPurposeAndIdNot(
-                                        normalizedPoNumber,
-                                        purpose,
-                                        currentInspectionId);
+                        alreadyExists = finalInspectionRepository
+                                        .existsByPoNumberAndPurposeAndIdNot(
+                                                        normalizedPoNumber,
+                                                        purpose,
+                                                        currentInspectionId);
                 }
 
                 if (alreadyExists) {
                         throw new BadRequestException(
-                                        purpose.getLabel() + " untuk PO Number " + normalizedPoNumber
+                                        purpose.getLabel()
+                                                        + " untuk PO Number "
+                                                        + normalizedPoNumber
                                                         + " sudah pernah dibuat");
                 }
         }
 
-        private void validateReFinalPrerequisite(FinalInspectionRequest request, String currentInspectionId) {
+        private void validateReFinalPrerequisite(
+                        FinalInspectionRequest request,
+                        String currentInspectionId) {
+
                 FinalInspectionPurpose requiredPreFinal;
 
                 switch (request.getPurpose()) {
@@ -474,7 +608,8 @@ public class FinalInspectionService {
                 String poNumber = request.getPoNumber();
 
                 if (poNumber == null || poNumber.isBlank()) {
-                        throw new BadRequestException("PO Number wajib diisi untuk proses Re-Final");
+                        throw new BadRequestException(
+                                        "PO Number wajib diisi untuk proses Re-Final");
                 }
 
                 String normalizedPoNumber = poNumber.trim();
@@ -496,12 +631,17 @@ public class FinalInspectionService {
 
                 if (!preFinalExists) {
                         throw new BadRequestException(
-                                        "Re-Final tidak dapat dilakukan karena " + requiredPreFinal.getLabel()
-                                                        + " untuk PO Number " + normalizedPoNumber + " belum tersedia");
+                                        "Re-Final tidak dapat dilakukan karena "
+                                                        + requiredPreFinal.getLabel()
+                                                        + " untuk PO Number "
+                                                        + normalizedPoNumber
+                                                        + " belum tersedia");
                 }
         }
 
-        private Integer calculateLotBatchSize(List<FinalInspectionRequest.StyleItem> styles) {
+        private Integer calculateLotBatchSize(
+                        List<FinalInspectionRequest.StyleItem> styles) {
+
                 if (styles == null || styles.isEmpty()) {
                         throw new BadRequestException("Style wajib dipilih");
                 }
@@ -510,6 +650,7 @@ public class FinalInspectionService {
 
                 try {
                         for (FinalInspectionRequest.StyleItem style : styles) {
+
                                 if (style == null || style.getColors() == null) {
                                         continue;
                                 }
@@ -521,7 +662,8 @@ public class FinalInspectionService {
                                         }
 
                                         if (color.getQtyReady() < 0) {
-                                                throw new BadRequestException("Qty ready tidak boleh negatif");
+                                                throw new BadRequestException(
+                                                                "Qty ready tidak boleh negatif");
                                         }
 
                                         totalReadyQty = Math.addExact(
@@ -530,7 +672,8 @@ public class FinalInspectionService {
                                 }
                         }
                 } catch (ArithmeticException e) {
-                        throw new BadRequestException("Total Ready Qty melebihi batas angka yang diperbolehkan");
+                        throw new BadRequestException(
+                                        "Total Ready Qty melebihi batas angka yang diperbolehkan");
                 }
 
                 if (totalReadyQty <= 0) {
@@ -542,26 +685,33 @@ public class FinalInspectionService {
         }
 
         private FinalInspection findInspection(String id) {
+
                 if (id == null || id.isBlank()) {
-                        throw new BadRequestException("ID Final Inspection wajib diisi");
+                        throw new BadRequestException(
+                                        "ID Final Inspection wajib diisi");
                 }
 
                 return finalInspectionRepository.findById(id.trim())
-                                .orElseThrow(() -> new ResourceNotFoundException("Final Inspection tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Final Inspection tidak ditemukan"));
         }
 
         private Buyer validateBuyer(String buyerId) {
+
                 if (buyerId == null || buyerId.isBlank()) {
                         throw new BadRequestException("Buyer wajib dipilih");
                 }
 
                 return buyerRepository.findById(buyerId.trim())
-                                .orElseThrow(() -> new ResourceNotFoundException("Buyer tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Buyer tidak ditemukan"));
         }
 
         private String validateInspectionLevel(String inspectionLevel) {
+
                 if (inspectionLevel == null || inspectionLevel.isBlank()) {
-                        throw new BadRequestException("Inspection level wajib dipilih");
+                        throw new BadRequestException(
+                                        "Inspection level wajib dipilih");
                 }
 
                 String normalized = inspectionLevel.trim().toUpperCase(Locale.ROOT);
@@ -575,41 +725,54 @@ public class FinalInspectionService {
         }
 
         private Style validateStyle(String styleId, Buyer buyer) {
+
                 if (styleId == null || styleId.isBlank()) {
                         throw new BadRequestException("Style wajib dipilih");
                 }
 
                 Style style = styleRepository.findById(styleId.trim())
-                                .orElseThrow(() -> new ResourceNotFoundException("Style tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Style tidak ditemukan"));
 
-                if (style.getBuyer() == null || !style.getBuyer().getId().equals(buyer.getId())) {
-                        throw new BadRequestException("Style tidak sesuai dengan buyer yang dipilih");
+                if (style.getBuyer() == null
+                                || !style.getBuyer().getId().equals(buyer.getId())) {
+                        throw new BadRequestException(
+                                        "Style tidak sesuai dengan buyer yang dipilih");
                 }
 
                 return style;
         }
 
-        private StyleColor validateStyleColor(String styleColorId, Style style) {
+        private StyleColor validateStyleColor(
+                        String styleColorId,
+                        Style style) {
+
                 if (styleColorId == null || styleColorId.isBlank()) {
                         throw new BadRequestException("Color wajib dipilih");
                 }
 
                 StyleColor styleColor = styleColorRepository
                                 .findById(styleColorId.trim())
-                                .orElseThrow(() -> new ResourceNotFoundException("Style color tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Style color tidak ditemukan"));
 
-                if (styleColor.getStyle() == null || !styleColor.getStyle().getId().equals(style.getId())) {
-                        throw new BadRequestException("Color tidak sesuai dengan style yang dipilih");
+                if (styleColor.getStyle() == null
+                                || !styleColor.getStyle().getId().equals(style.getId())) {
+                        throw new BadRequestException(
+                                        "Color tidak sesuai dengan style yang dipilih");
                 }
 
                 return styleColor;
         }
 
         private void validateBuyerStyleColor(FinalInspectionRequest request) {
+
                 Buyer buyer = validateBuyer(request.getBuyerId());
 
-                if (request.getStyles() == null || request.getStyles().size() != 1) {
-                        throw new BadRequestException("Final Inspection hanya dapat menggunakan satu style");
+                if (request.getStyles() == null
+                                || request.getStyles().size() != 1) {
+                        throw new BadRequestException(
+                                        "Final Inspection hanya dapat menggunakan satu style");
                 }
 
                 FinalInspectionRequest.StyleItem item = request.getStyles().get(0);
@@ -622,16 +785,19 @@ public class FinalInspectionService {
 
                 if (item.getColors() == null || item.getColors().isEmpty()) {
                         throw new BadRequestException(
-                                        "Minimal satu warna wajib dipilih untuk style " + style.getStyleCode());
+                                        "Minimal satu warna wajib dipilih untuk style "
+                                                        + style.getStyleCode());
                 }
 
                 Set<String> usedColorIds = new HashSet<>();
 
                 for (int i = 0; i < item.getColors().size(); i++) {
+
                         FinalInspectionRequest.ColorItem colorItem = item.getColors().get(i);
 
                         if (colorItem == null) {
-                                throw new BadRequestException("Color pada indeks " + i + " tidak boleh null");
+                                throw new BadRequestException(
+                                                "Color pada indeks " + i + " tidak boleh null");
                         }
 
                         String colorId = requireId(
@@ -646,18 +812,26 @@ public class FinalInspectionService {
 
                         validateStyleColor(colorId, style);
 
-                        if (colorItem.getQtyOrder() != null && colorItem.getQtyOrder() < 0) {
-                                throw new BadRequestException("Qty order tidak boleh negatif");
+                        if (colorItem.getQtyOrder() != null
+                                        && colorItem.getQtyOrder() < 0) {
+                                throw new BadRequestException(
+                                                "Qty order tidak boleh negatif");
                         }
 
-                        if (colorItem.getQtyReady() != null && colorItem.getQtyReady() < 0) {
-                                throw new BadRequestException("Qty ready tidak boleh negatif");
+                        if (colorItem.getQtyReady() != null
+                                        && colorItem.getQtyReady() < 0) {
+                                throw new BadRequestException(
+                                                "Qty ready tidak boleh negatif");
                         }
                 }
+
                 calculateLotBatchSize(request.getStyles());
         }
 
-        private void applyRequestFields(FinalInspection inspection, FinalInspectionRequest request) {
+        private void applyRequestFields(
+                        FinalInspection inspection,
+                        FinalInspectionRequest request) {
+
                 inspection.setInspectionDate(request.getInspectionDate());
                 inspection.setBuyer(validateBuyer(request.getBuyerId()));
                 inspection.setPoNumber(normalizeOptional(request.getPoNumber()));
@@ -667,10 +841,10 @@ public class FinalInspectionService {
                 inspection.setLotBatchSize(calculateLotBatchSize(request.getStyles()));
                 inspection.setAqlLevel(request.getAqlLevel());
                 inspection.setCartonSampling(request.getCartonSampling());
-                // inspection.setTotalInspected(request.getTotalInspected());
-                inspection.setAdditionalComment(normalizeOptional(request.getAdditionalComment()));
-                inspection.setInspectedBy(normalizeOptional(request.getInspectedBy()));
-                // inspection.setFinishingIncharge(normalizeOptional(request.getFinishingIncharge()));
+                inspection.setAdditionalComment(
+                                normalizeOptional(request.getAdditionalComment()));
+                inspection.setInspectedBy(
+                                normalizeOptional(request.getInspectedBy()));
         }
 
         private void applyAqlSampling(
@@ -712,41 +886,56 @@ public class FinalInspectionService {
         }
 
         private void applyInspectionResult(FinalInspection inspection) {
+
                 Integer totalMajor = inspection.getTotalMajor();
                 Integer acceptanceNumber = inspection.getAcceptanceNumber();
                 Integer rejectionNumber = inspection.getRejectionNumber();
 
-                if (totalMajor == null || acceptanceNumber == null || rejectionNumber == null) {
-                        throw new BadRequestException("Total MAJOR dan batas AQL AC/RE wajib tersedia");
+                if (totalMajor == null
+                                || acceptanceNumber == null
+                                || rejectionNumber == null) {
+                        throw new BadRequestException(
+                                        "Total MAJOR dan batas AQL AC/RE wajib tersedia");
                 }
 
-                if (acceptanceNumber < 0 || rejectionNumber < 0 || rejectionNumber <= acceptanceNumber) {
+                if (acceptanceNumber < 0
+                                || rejectionNumber < 0
+                                || rejectionNumber <= acceptanceNumber) {
                         throw new BadRequestException(
                                         "Konfigurasi AQL tidak valid: Rejection Number harus lebih besar dari Acceptance Number");
                 }
 
                 if (totalMajor >= rejectionNumber) {
-                        inspection.setInspectionResult(FinalInspectionResult.SHIPMENT_REJECT);
+                        inspection.setInspectionResult(
+                                        FinalInspectionResult.SHIPMENT_REJECT);
                         return;
                 }
 
                 if (totalMajor <= acceptanceNumber) {
-                        inspection.setInspectionResult(FinalInspectionResult.SHIPMENT_RELEASE);
+                        inspection.setInspectionResult(
+                                        FinalInspectionResult.SHIPMENT_RELEASE);
                         return;
                 }
-                throw new BadRequestException("Jumlah defect MAJOR berada di antara batas ACCEPT dan REJECT. "
-                                + "Periksa konfigurasi AQL Sampling Plan.");
+
+                throw new BadRequestException(
+                                "Jumlah defect MAJOR berada di antara batas ACCEPT dan REJECT. "
+                                                + "Periksa konfigurasi AQL Sampling Plan.");
         }
 
-        private void replaceStyles(FinalInspection inspection, List<FinalInspectionRequest.StyleItem> items) {
+        private void replaceStyles(
+                        FinalInspection inspection,
+                        List<FinalInspectionRequest.StyleItem> items) {
+
                 inspection.getStyles().clear();
                 entityManager.flush();
+
                 if (items == null || items.isEmpty()) {
                         throw new BadRequestException("Style wajib dipilih");
                 }
 
                 if (items.size() != 1) {
-                        throw new BadRequestException("Final Inspection hanya dapat menggunakan satu style");
+                        throw new BadRequestException(
+                                        "Final Inspection hanya dapat menggunakan satu style");
                 }
 
                 Buyer buyer = inspection.getBuyer();
@@ -757,6 +946,7 @@ public class FinalInspectionService {
                 }
 
                 Style style = validateStyle(item.getStyleId(), buyer);
+
                 FinalInspectionStyle inspectionStyle = new FinalInspectionStyle();
 
                 inspectionStyle.setFinalInspection(inspection);
@@ -771,17 +961,25 @@ public class FinalInspectionService {
                 inspection.getStyles().add(inspectionStyle);
         }
 
-        private void replaceStyleColors(FinalInspectionStyle inspectionStyle, Style style,
+        private void replaceStyleColors(
+                        FinalInspectionStyle inspectionStyle,
+                        Style style,
                         List<FinalInspectionRequest.ColorItem> items) {
+
                 if (items == null || items.isEmpty()) {
-                        throw new BadRequestException("Minimal satu warna wajib dipilih untuk setiap style");
+                        throw new BadRequestException(
+                                        "Minimal satu warna wajib dipilih untuk setiap style");
                 }
 
                 Set<String> usedColorIds = new HashSet<>();
+
                 for (int i = 0; i < items.size(); i++) {
+
                         FinalInspectionRequest.ColorItem item = items.get(i);
+
                         if (item == null) {
-                                throw new BadRequestException("Color pada indeks " + i + " tidak boleh null");
+                                throw new BadRequestException(
+                                                "Color pada indeks " + i + " tidak boleh null");
                         }
 
                         String colorId = requireId(
@@ -797,11 +995,13 @@ public class FinalInspectionService {
                         StyleColor styleColor = validateStyleColor(colorId, style);
 
                         if (item.getQtyOrder() != null && item.getQtyOrder() < 0) {
-                                throw new BadRequestException("Qty order tidak boleh negatif");
+                                throw new BadRequestException(
+                                                "Qty order tidak boleh negatif");
                         }
 
                         if (item.getQtyReady() != null && item.getQtyReady() < 0) {
-                                throw new BadRequestException("Qty ready tidak boleh negatif");
+                                throw new BadRequestException(
+                                                "Qty ready tidak boleh negatif");
                         }
 
                         FinalInspectionStyleColor inspectionColor = new FinalInspectionStyleColor();
@@ -810,11 +1010,14 @@ public class FinalInspectionService {
                         inspectionColor.setStyleColor(styleColor);
                         inspectionColor.setQtyOrder(item.getQtyOrder());
                         inspectionColor.setQtyReady(item.getQtyReady());
+
                         inspectionStyle.getColors().add(inspectionColor);
                 }
         }
 
-        private void replaceAccessories(FinalInspection inspection, List<FinalInspectionRequest.AccessoryItem> items) {
+        private void replaceAccessories(
+                        FinalInspection inspection,
+                        List<FinalInspectionRequest.AccessoryItem> items) {
 
                 inspection.getAccessories().clear();
                 entityManager.flush();
@@ -824,12 +1027,14 @@ public class FinalInspectionService {
                 }
 
                 Set<String> usedAccessoryIds = new HashSet<>();
+
                 for (int i = 0; i < items.size(); i++) {
 
                         FinalInspectionRequest.AccessoryItem item = items.get(i);
 
                         if (item == null) {
-                                throw new BadRequestException("Accessory pada indeks " + i + " tidak boleh null");
+                                throw new BadRequestException(
+                                                "Accessory pada indeks " + i + " tidak boleh null");
                         }
 
                         String accessoryId = requireId(
@@ -853,7 +1058,8 @@ public class FinalInspectionService {
                         }
 
                         if (item.getStatus() == null) {
-                                throw new BadRequestException("Status accessory wajib dipilih");
+                                throw new BadRequestException(
+                                                "Status accessory wajib dipilih");
                         }
 
                         FinalInspectionAccessory inspectionAccessory = new FinalInspectionAccessory();
@@ -861,11 +1067,15 @@ public class FinalInspectionService {
                         inspectionAccessory.setFinalInspection(inspection);
                         inspectionAccessory.setAccessory(accessory);
                         inspectionAccessory.setStatus(item.getStatus());
+
                         inspection.getAccessories().add(inspectionAccessory);
                 }
         }
 
-        private void replaceDefects(FinalInspection inspection, List<FinalInspectionRequest.DefectItem> items) {
+        private void replaceDefects(
+                        FinalInspection inspection,
+                        List<FinalInspectionRequest.DefectItem> items) {
+
                 inspection.getDefects().clear();
                 entityManager.flush();
 
@@ -875,10 +1085,14 @@ public class FinalInspectionService {
                 Set<String> usedDefects = new HashSet<>();
 
                 if (items != null) {
+
                         for (int i = 0; i < items.size(); i++) {
+
                                 FinalInspectionRequest.DefectItem item = items.get(i);
+
                                 if (item == null) {
-                                        throw new BadRequestException("Defect pada indeks " + i + " tidak boleh null");
+                                        throw new BadRequestException(
+                                                        "Defect pada indeks " + i + " tidak boleh null");
                                 }
 
                                 String defectTypeId = requireId(
@@ -889,15 +1103,19 @@ public class FinalInspectionService {
                                 DefectSeverity severity = item.getSeverity();
 
                                 if (severity == null) {
-                                        throw new BadRequestException("Severity defect wajib dipilih");
+                                        throw new BadRequestException(
+                                                        "Severity defect wajib dipilih");
                                 }
 
                                 Integer quantity = item.getQuantity();
+
                                 if (quantity == null || quantity <= 0) {
-                                        throw new BadRequestException("Quantity defect harus lebih besar dari 0");
+                                        throw new BadRequestException(
+                                                        "Quantity defect harus lebih besar dari 0");
                                 }
 
                                 String uniqueKey = defectTypeId + "|" + severity.name();
+
                                 if (!usedDefects.add(uniqueKey)) {
                                         throw new BadRequestException(
                                                         "Kombinasi defect type dan severity tidak boleh duplikat");
@@ -911,7 +1129,8 @@ public class FinalInspectionService {
 
                                 if (!defectType.isActive()) {
                                         throw new BadRequestException(
-                                                        "Defect type " + defectType.getName() + " sudah tidak aktif");
+                                                        "Defect type " + defectType.getName()
+                                                                        + " sudah tidak aktif");
                                 }
 
                                 if (defectType.getSection() != Section.FINISHING) {
@@ -938,6 +1157,7 @@ public class FinalInspectionService {
                                 defect.setDefectType(defectType);
                                 defect.setSeverity(severity);
                                 defect.setQuantity(quantity);
+
                                 inspection.getDefects().add(defect);
                         }
                 }
@@ -947,7 +1167,8 @@ public class FinalInspectionService {
                 try {
                         totalDefect = Math.addExact(totalMajor, totalMinor);
                 } catch (ArithmeticException ex) {
-                        throw new BadRequestException("Total defect melebihi batas angka yang diperbolehkan");
+                        throw new BadRequestException(
+                                        "Total defect melebihi batas angka yang diperbolehkan");
                 }
 
                 inspection.setTotalMajor(totalMajor);
@@ -955,7 +1176,9 @@ public class FinalInspectionService {
                 inspection.setTotalDefect(totalDefect);
         }
 
-        private FinalInspectionResponse toResponse(FinalInspection inspection) {
+        private FinalInspectionResponse toResponse(
+                        FinalInspection inspection) {
+
                 return toResponse(inspection, true);
         }
 
@@ -977,9 +1200,11 @@ public class FinalInspectionService {
                 response.setDeliveryDate(inspection.getDeliveryDate());
                 response.setContentFabric(inspection.getContentFabric());
                 response.setPurpose(inspection.getPurpose());
-                response.setPurposeLabel(inspection.getPurpose() != null
-                                ? inspection.getPurpose().getLabel()
-                                : null);
+
+                response.setPurposeLabel(
+                                inspection.getPurpose() != null
+                                                ? inspection.getPurpose().getLabel()
+                                                : null);
 
                 response.setLotBatchSize(inspection.getLotBatchSize());
                 response.setAqlLevel(inspection.getAqlLevel());
@@ -997,11 +1222,11 @@ public class FinalInspectionService {
                 response.setAdditionalComment(inspection.getAdditionalComment());
                 response.setInspectionResult(inspection.getInspectionResult());
                 response.setInspectedBy(inspection.getInspectedBy());
-                // response.setFinishingIncharge(inspection.getFinishingIncharge());
 
                 if (includeDetails) {
                         response.setStyles(toStyleResponses(inspection.getStyles()));
-                        response.setAccessories(toAccessoryResponses(inspection.getAccessories()));
+                        response.setAccessories(
+                                        toAccessoryResponses(inspection.getAccessories()));
                         response.setDefects(toDefectResponses(inspection.getDefects()));
                 } else {
                         response.setStyles(List.of());
@@ -1012,14 +1237,18 @@ public class FinalInspectionService {
                 return response;
         }
 
-        private List<StyleItem> toStyleResponses(List<FinalInspectionStyle> styles) {
+        private List<StyleItem> toStyleResponses(
+                        List<FinalInspectionStyle> styles) {
+
                 if (styles == null) {
                         return List.of();
                 }
 
                 return styles.stream()
                                 .map(style -> {
+
                                         FinalInspectionResponse.StyleItem item = new FinalInspectionResponse.StyleItem();
+
                                         item.setId(style.getId());
 
                                         if (style.getStyle() != null) {
@@ -1028,20 +1257,26 @@ public class FinalInspectionService {
                                         }
 
                                         item.setSortOrder(style.getSortOrder());
+
                                         List<FinalInspectionResponse.ColorItem> colors = style.getColors() == null
                                                         ? List.of()
                                                         : style.getColors().stream()
                                                                         .map(color -> {
+
                                                                                 FinalInspectionResponse.ColorItem colorItem = new FinalInspectionResponse.ColorItem();
+
                                                                                 colorItem.setId(color.getId());
+
                                                                                 if (color.getStyleColor() != null) {
-                                                                                        colorItem.setStyleColorId(color
-                                                                                                        .getStyleColor()
-                                                                                                        .getId());
-                                                                                        colorItem.setColorName(color
-                                                                                                        .getStyleColor()
-                                                                                                        .getColorName());
+                                                                                        colorItem.setStyleColorId(
+                                                                                                        color.getStyleColor()
+                                                                                                                        .getId());
+
+                                                                                        colorItem.setColorName(
+                                                                                                        color.getStyleColor()
+                                                                                                                        .getColorName());
                                                                                 }
+
                                                                                 colorItem.setQtyOrder(
                                                                                                 color.getQtyOrder());
                                                                                 colorItem.setQtyReady(
@@ -1060,62 +1295,110 @@ public class FinalInspectionService {
 
         private List<FinalInspectionResponse.AccessoryItem> toAccessoryResponses(
                         List<FinalInspectionAccessory> accessories) {
+
                 if (accessories == null) {
                         return List.of();
                 }
 
                 return accessories.stream()
                                 .map(accessory -> {
+
                                         FinalInspectionResponse.AccessoryItem item = new FinalInspectionResponse.AccessoryItem();
 
                                         item.setId(accessory.getId());
                                         item.setAccessoryId(accessory.getAccessory().getId());
                                         item.setAccessoryName(accessory.getAccessory().getName());
+
                                         item.setCategory(
                                                         accessory.getAccessory().getCategory() != null
                                                                         ? accessory.getAccessory().getCategory().name()
                                                                         : null);
+
                                         item.setStatus(accessory.getStatus());
+
                                         return item;
                                 })
                                 .toList();
         }
 
-        private List<FinalInspectionResponse.DefectItem> toDefectResponses(List<FinalInspectionDefect> defects) {
+        private List<FinalInspectionResponse.DefectItem> toDefectResponses(
+                        List<FinalInspectionDefect> defects) {
+
                 if (defects == null) {
                         return List.of();
                 }
 
                 return defects.stream()
                                 .map(defect -> {
+
                                         FinalInspectionResponse.DefectItem item = new FinalInspectionResponse.DefectItem();
+
                                         item.setId(defect.getId());
                                         item.setDefectTypeId(defect.getDefectType().getId());
                                         item.setDefectName(defect.getDefectType().getName());
+
                                         if (defect.getDefectType().getDefectArea() != null) {
-                                                item.setDefectAreaId(defect.getDefectType().getDefectArea().getId());
+                                                item.setDefectAreaId(
+                                                                defect.getDefectType().getDefectArea().getId());
+
                                                 item.setDefectAreaName(
                                                                 defect.getDefectType().getDefectArea().getName());
                                         }
 
                                         item.setSeverity(defect.getSeverity());
                                         item.setQuantity(defect.getQuantity());
+
                                         return item;
                                 })
                                 .toList();
         }
 
-        private String requireId(String id, String fieldName, int index) {
+        private String requireId(
+                        String id,
+                        String fieldName,
+                        int index) {
+
                 if (id == null || id.isBlank()) {
-                        throw new BadRequestException("Field '" + fieldName + "' wajib diisi pada indeks " + index);
+                        throw new BadRequestException(
+                                        "Field '" + fieldName
+                                                        + "' wajib diisi pada indeks " + index);
                 }
+
                 return id.trim();
         }
 
         private String normalizeOptional(String value) {
+
                 if (value == null || value.isBlank()) {
                         return null;
                 }
+
                 return value.trim();
+        }
+
+        private boolean isFinishingUser(User user) {
+
+                return user != null
+                                && user.getRole() != null
+                                && "USER".equals(user.getRole().name())
+                                && user.getSection() != null
+                                && "FINAL".equals(user.getSection().name());
+        }
+
+        private void validateInspectionOwnership(
+                        FinalInspection inspection,
+                        User currentUser) {
+
+                if (isFinishingUser(currentUser)) {
+
+                        if (inspection.getCreatedBy() == null
+                                        || !Objects.equals(
+                                                        inspection.getCreatedBy().getId(),
+                                                        currentUser.getId())) {
+
+                                throw new UnauthorizedException(
+                                                "Anda hanya dapat mengakses Final Inspection yang Anda buat");
+                        }
+                }
         }
 }

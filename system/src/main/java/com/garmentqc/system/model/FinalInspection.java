@@ -116,4 +116,13 @@ public class FinalInspection extends BaseEntity {
     @Column(name = "total_minor")
     private Integer totalMinor;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+
+    @JoinColumn(name = "created_by")
+    private User createdBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by")
+    private User updatedBy;
+
 }
