@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -87,7 +88,7 @@ public class InlineInspectionController {
                         @RequestParam(defaultValue = "inspectionDate") String sortBy,
                         @RequestParam(defaultValue = "DESC") Sort.Direction direction) {
 
-                Pageable pageable = org.springframework.data.domain.PageRequest.of(
+                Pageable pageable = PageRequest.of(
                                 Math.max(page, 0),
                                 Math.max(1, Math.min(size, 100)),
                                 Sort.by(direction, sortBy));
@@ -112,8 +113,7 @@ public class InlineInspectionController {
         }
 
         @PostMapping
-        public ResponseEntity<InlineInspectionResponse> createInspection(
-                        @Valid @RequestBody InlineInspectionRequest request) {
+        public ResponseEntity<InlineInspectionResponse> createInspection(@Valid @RequestBody InlineInspectionRequest request) {
                 InlineInspectionResponse response = inlineInspectionService.createInspection(request);
                 return ResponseEntity.status(HttpStatus.CREATED).body(response);
         }

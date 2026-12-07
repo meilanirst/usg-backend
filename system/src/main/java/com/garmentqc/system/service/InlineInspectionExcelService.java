@@ -304,7 +304,6 @@ public class InlineInspectionExcelService {
     }
 
     private List<String[]> buildAccessoryItems(List<AccessoryResponse> selectedList) {
-
         List<AccessoryResponse> selectedAccessories = selectedList == null ? List.of() : selectedList;
 
         Map<String, AccessoryResponse> selectedById = new HashMap<>();

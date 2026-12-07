@@ -67,10 +67,8 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionLookupResponse> getLines() {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
-
                 return lineRepository.findByActiveTrueOrderByNameAsc()
                                 .stream()
                                 .map(line -> new FinalInspectionLookupResponse(
@@ -84,14 +82,11 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionLookupResponse> getBuyers(String keyword) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
-
                 List<Buyer> buyers = keyword == null || keyword.isBlank()
                                 ? buyerRepository.findAllByOrderByNameAsc()
-                                : buyerRepository.findTop20ByNameContainingIgnoreCaseOrderByNameAsc(
-                                                keyword.trim());
+                                : buyerRepository.findTop20ByNameContainingIgnoreCaseOrderByNameAsc(keyword.trim());
 
                 return buyers.stream()
                                 .map(buyer -> new FinalInspectionLookupResponse(
@@ -105,7 +100,6 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionLookupResponse> getStyles(String buyerId) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
@@ -130,7 +124,6 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionLookupResponse> getColors(String styleId) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
@@ -155,7 +148,6 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionLookupResponse> getAccessories(String keyword) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
@@ -177,7 +169,6 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public List<FinalInspectionLookupResponse> getDefects(String keyword) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
@@ -207,7 +198,6 @@ public class InlineInspectionService {
 
         @Transactional(readOnly = true)
         public InlineInspectionResponse getInspectionById(String id) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
@@ -217,13 +207,11 @@ public class InlineInspectionService {
 
                 InlineInspection inspection = inlineInspectionRepository
                                 .findWithDetailsById(id.trim())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "QC Final Inline tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException("QC Final Inline tidak ditemukan"));
 
                 validateInspectionOwnership(inspection, currentUser);
 
                 List<InlineAccessory> accessories = inlineInspectionRepository.findAccessoriesByInspectionId(id.trim());
-
                 List<InlineWorkmanshipComment> comments = inlineInspectionRepository
                                 .findCommentsByInspectionId(id.trim());
 
@@ -231,22 +219,14 @@ public class InlineInspectionService {
         }
 
         @Transactional(readOnly = true)
-        public Page<InlineInspectionListResponse> getAllInspections(
-                        LocalDate startDate,
-                        LocalDate endDate,
-                        InlineInspectionPurpose purpose,
-                        String lineId,
-                        String buyerId,
-                        String keyword,
+        public Page<InlineInspectionListResponse> getAllInspections(LocalDate startDate, LocalDate endDate,
+                        InlineInspectionPurpose purpose, String lineId, String buyerId, String keyword,
                         Pageable pageable) {
-
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
-                if (startDate != null && endDate != null
-                                && startDate.isAfter(endDate)) {
-                        throw new BadRequestException(
-                                        "Tanggal mulai tidak boleh melebihi tanggal akhir");
+                if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+                        throw new BadRequestException("Tanggal mulai tidak boleh melebihi tanggal akhir");
                 }
 
                 String normalizedLineId = normalizeOptional(lineId);
@@ -268,33 +248,24 @@ public class InlineInspectionService {
         }
 
         @Transactional
-        public InlineInspectionResponse createInspection(
-                        InlineInspectionRequest request) {
-
+        public InlineInspectionResponse createInspection(InlineInspectionRequest request) {
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
                 if (request == null) {
                         throw new BadRequestException("Request body wajib diisi");
                 }
-
-                if (request.getInspectionDate() == null
-                                || request.getPurpose() == null) {
-                        throw new BadRequestException(
-                                        "Tanggal dan purpose wajib diisi");
+                if (request.getInspectionDate() == null || request.getPurpose() == null) {
+                        throw new BadRequestException("Tanggal dan purpose wajib diisi");
                 }
-
-                if (request.getQtyOrder() == null
-                                || request.getQtyOrder() <= 0) {
-                        throw new BadRequestException(
-                                        "Qty Order harus lebih dari 0");
+                if (request.getQtyOrder() == null || request.getQtyOrder() <= 0) {
+                        throw new BadRequestException("Qty Order harus lebih dari 0");
                 }
 
                 Line line = lineRepository.findById(request.getLineId())
                                 .filter(Line::isActive)
                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                 "Line tidak ditemukan atau sudah tidak aktif"));
-
                 Buyer buyer = buyerRepository.findById(request.getBuyerId())
                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                 "Buyer tidak ditemukan"));
@@ -304,8 +275,7 @@ public class InlineInspectionService {
                                                 "Style tidak ditemukan"));
 
                 if (!style.getBuyer().getId().equals(buyer.getId())) {
-                        throw new BadRequestException(
-                                        "Style tidak sesuai dengan Buyer yang dipilih");
+                        throw new BadRequestException("Style tidak sesuai dengan Buyer yang dipilih");
                 }
 
                 StyleColor styleColor = styleColorRepository
@@ -314,8 +284,7 @@ public class InlineInspectionService {
                                                 "Color tidak ditemukan"));
 
                 if (!styleColor.getStyle().getId().equals(style.getId())) {
-                        throw new BadRequestException(
-                                        "Color tidak sesuai dengan Style yang dipilih");
+                        throw new BadRequestException("Color tidak sesuai dengan Style yang dipilih");
                 }
 
                 InlineInspection inspection = new InlineInspection();
@@ -329,30 +298,20 @@ public class InlineInspectionService {
                 inspection.setBuyer(buyer);
                 inspection.setStyle(style);
                 inspection.setStyleColor(styleColor);
-                inspection.setSpecialProcess(
-                                normalizeOptional(request.getSpecialProcess()));
+                inspection.setSpecialProcess(normalizeOptional(request.getSpecialProcess()));
                 inspection.setQtyOrder(request.getQtyOrder());
                 inspection.setTotalQtyInspect(request.getTotalQtyInspect());
-                inspection.setContentFabric(
-                                normalizeOptional(request.getContentFabric()));
-                inspection.setAdditionalComment(
-                                normalizeOptional(request.getAdditionalComment()));
+                inspection.setContentFabric(normalizeOptional(request.getContentFabric()));
+                inspection.setAdditionalComment(normalizeOptional(request.getAdditionalComment()));
                 inspection.setInspectionResult(request.getInspectionResult());
-                inspection.setInspector(
-                                normalizeOptional(request.getInspector()));
+                inspection.setInspector(normalizeOptional(request.getInspector()));
 
                 List<InlineAccessory> accessories = new ArrayList<>();
                 Set<String> accessoryIds = new HashSet<>();
-
                 if (request.getAccessories() != null) {
-
                         for (InlineAccessoryRequest item : request.getAccessories()) {
-
-                                if (item == null
-                                                || item.getAccessoryId() == null
-                                                || item.getAccessoryId().isBlank()) {
-                                        throw new BadRequestException(
-                                                        "Accessory ID wajib diisi");
+                                if (item == null || item.getAccessoryId() == null || item.getAccessoryId().isBlank()) {
+                                        throw new BadRequestException("Accessory ID wajib diisi");
                                 }
 
                                 String accessoryId = item.getAccessoryId().trim();
@@ -381,29 +340,21 @@ public class InlineInspectionService {
 
                 List<InlineWorkmanshipComment> comments = new ArrayList<>();
                 Set<String> defectIds = new HashSet<>();
-
                 if (request.getWorkmanshipComments() != null) {
-
                         for (InlineWorkmanshipCommentRequest item : request.getWorkmanshipComments()) {
-
-                                if (item == null
-                                                || item.getDefectTypeId() == null
+                                if (item == null || item.getDefectTypeId() == null
                                                 || item.getDefectTypeId().isBlank()) {
-                                        throw new BadRequestException(
-                                                        "Defect Type ID wajib diisi");
+                                        throw new BadRequestException("Defect Type ID wajib diisi");
                                 }
 
-                                if (item.getQuantity() == null
-                                                || item.getQuantity() <= 0) {
-                                        throw new BadRequestException(
-                                                        "Quantity defect harus lebih dari 0");
+                                if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                                        throw new BadRequestException("Quantity defect harus lebih dari 0");
                                 }
 
                                 String defectId = item.getDefectTypeId().trim();
 
                                 if (!defectIds.add(defectId)) {
-                                        throw new BadRequestException(
-                                                        "Defect tidak boleh dipilih lebih dari sekali");
+                                        throw new BadRequestException("Defect tidak boleh dipilih lebih dari sekali");
                                 }
 
                                 DefectType defect = defectTypeRepository
@@ -411,8 +362,7 @@ public class InlineInspectionService {
                                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                                 "Defect tidak ditemukan"));
 
-                                if (!defect.isActive()
-                                                || defect.getSection() != Section.FINISHING) {
+                                if (!defect.isActive() || defect.getSection() != Section.FINISHING) {
                                         throw new BadRequestException(
                                                         "Defect harus aktif dan berasal dari section FINISHING");
                                 }
@@ -422,17 +372,13 @@ public class InlineInspectionService {
                                 comment.setInlineInspection(inspection);
                                 comment.setDefectType(defect);
                                 comment.setQuantity(item.getQuantity());
-
                                 comments.add(comment);
                         }
                 }
 
                 inspection.setWorkmanshipComments(comments);
-
                 if (request.getProductionStatus() != null) {
-
                         var statusRequest = request.getProductionStatus();
-
                         Integer cutting = statusRequest.getCutting();
                         Integer loading = statusRequest.getLoading();
                         Integer sewing = statusRequest.getSewing();
@@ -444,7 +390,6 @@ public class InlineInspectionService {
                         validateProductionValue(sewing);
                         validateProductionValue(transfer);
                         validateProductionValue(polybag);
-
                         boolean hasValue = cutting != null
                                         || loading != null
                                         || sewing != null
@@ -452,86 +397,67 @@ public class InlineInspectionService {
                                         || polybag != null;
 
                         if (hasValue) {
-
                                 InlineProductionStatus status = new InlineProductionStatus();
-
                                 status.setInlineInspection(inspection);
                                 status.setCutting(cutting);
                                 status.setLoading(loading);
                                 status.setSewing(sewing);
                                 status.setTransfer(transfer);
                                 status.setPolybag(polybag);
-
                                 inspection.setProductionStatus(status);
                         }
                 }
 
                 InlineInspection saved = inlineInspectionRepository.save(inspection);
-
                 return toResponse(saved);
         }
 
         @Transactional
-        public InlineInspectionResponse updateInspection(
-                        String id,
-                        InlineInspectionRequest request) {
-
+        public InlineInspectionResponse updateInspection(String id, InlineInspectionRequest request) {
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
                 if (id == null || id.isBlank()) {
-                        throw new BadRequestException(
-                                        "ID inspection wajib diisi");
+                        throw new BadRequestException("ID inspection wajib diisi");
                 }
 
                 if (request == null) {
-                        throw new BadRequestException(
-                                        "Request body wajib diisi");
+                        throw new BadRequestException("Request body wajib diisi");
                 }
 
-                if (request.getInspectionDate() == null
-                                || request.getPurpose() == null) {
-                        throw new BadRequestException(
-                                        "Tanggal dan purpose wajib diisi");
+                if (request.getInspectionDate() == null || request.getPurpose() == null) {
+                        throw new BadRequestException("Tanggal dan purpose wajib diisi");
                 }
 
-                if (request.getQtyOrder() == null
-                                || request.getQtyOrder() <= 0) {
-                        throw new BadRequestException(
-                                        "Qty Order harus lebih dari 0");
+                if (request.getQtyOrder() == null || request.getQtyOrder() <= 0) {
+                        throw new BadRequestException("Qty Order harus lebih dari 0");
                 }
 
                 InlineInspection inspection = inlineInspectionRepository
                                 .findWithDetailsById(id.trim())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "QC Final Inline tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException("QC Final Inline tidak ditemukan"));
 
                 validateInspectionOwnership(inspection, currentUser);
 
                 inspection.setUpdatedBy(currentUser);
-
                 Line line = lineRepository.findById(request.getLineId())
                                 .filter(Line::isActive)
                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                 "Line tidak ditemukan atau sudah tidak aktif"));
 
                 Buyer buyer = buyerRepository.findById(request.getBuyerId())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "Buyer tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException("Buyer tidak ditemukan"));
 
                 Style style = styleRepository.findById(request.getStyleId())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "Style tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException("Style tidak ditemukan"));
 
                 if (!style.getBuyer().getId().equals(buyer.getId())) {
-                        throw new BadRequestException(
-                                        "Style tidak sesuai dengan Buyer yang dipilih");
+                        throw new BadRequestException("Style tidak sesuai dengan Buyer yang dipilih");
                 }
 
                 StyleColor styleColor = styleColorRepository
                                 .findById(request.getStyleColorId())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "Color tidak ditemukan"));
+                                .orElseThrow(() -> new ResourceNotFoundException("Color tidak ditemukan"));
 
                 if (!styleColor.getStyle().getId().equals(style.getId())) {
                         throw new BadRequestException(
@@ -544,23 +470,12 @@ public class InlineInspectionService {
                 inspection.setBuyer(buyer);
                 inspection.setStyle(style);
                 inspection.setStyleColor(styleColor);
-
-                inspection.setSpecialProcess(
-                                normalizeOptional(request.getSpecialProcess()));
-
+                inspection.setSpecialProcess(normalizeOptional(request.getSpecialProcess()));
                 inspection.setQtyOrder(request.getQtyOrder());
-
-                inspection.setContentFabric(
-                                normalizeOptional(request.getContentFabric()));
-
-                inspection.setAdditionalComment(
-                                normalizeOptional(request.getAdditionalComment()));
-
+                inspection.setContentFabric(normalizeOptional(request.getContentFabric()));
+                inspection.setAdditionalComment(normalizeOptional(request.getAdditionalComment()));
                 inspection.setInspectionResult(request.getInspectionResult());
-
-                inspection.setInspector(
-                                normalizeOptional(request.getInspector()));
-
+                inspection.setInspector(normalizeOptional(request.getInspector()));
                 inspection.getAccessories().clear();
 
                 Set<String> accessoryIds = new HashSet<>();
@@ -594,7 +509,6 @@ public class InlineInspectionService {
                                 detail.setInlineInspection(inspection);
                                 detail.setAccessory(accessory);
                                 detail.setStatus(item.getStatus());
-
                                 inspection.getAccessories().add(detail);
                         }
                 }
@@ -700,7 +614,6 @@ public class InlineInspectionService {
 
                 return toResponse(updated);
         }
-
 
         @Transactional
         public void deleteInspection(String id) {
