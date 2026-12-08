@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.garmentqc.system.dto.DefectSearchResponse;
+import com.garmentqc.system.dto.InspectionListResponse;
 import com.garmentqc.system.dto.InspectionResponse;
 import com.garmentqc.system.service.InspectionService;
 
@@ -27,48 +28,61 @@ import lombok.RequiredArgsConstructor;
 @PreAuthorize("hasRole('VISITOR')")
 public class InspectionVisitorController {
 
-    private final InspectionService inspectionService;
+        private final InspectionService inspectionService;
 
-    @GetMapping("/all")
-    public ResponseEntity<List<InspectionResponse>> getAll(
-            @RequestParam(required = false) String section) {
-        return ResponseEntity.ok(inspectionService.getAll(section));
-    }
+        @GetMapping("/all")
+        public ResponseEntity<List<InspectionResponse>> getAll(
+                        @RequestParam(required = false) String section) {
+                return ResponseEntity.ok(inspectionService.getAll(section));
+        }
 
-    @GetMapping("/{id}")
-    public ResponseEntity<InspectionResponse> getById(@PathVariable String id) {
-        return ResponseEntity.ok(inspectionService.getById(id));
-    }
+        @GetMapping("/{id}")
+        public ResponseEntity<InspectionResponse> getById(@PathVariable String id) {
+                return ResponseEntity.ok(inspectionService.getById(id));
+        }
 
-    @GetMapping("/defects/search")
-    public ResponseEntity<List<DefectSearchResponse>> searchDefects(
-            @RequestParam(required = false) String defectAreaId,
-            @RequestParam(required = false) String keyword) {
-        return ResponseEntity.ok(
-                inspectionService.searchDefects(defectAreaId, keyword));
-    }
+        @GetMapping("/defects/search")
+        public ResponseEntity<List<DefectSearchResponse>> searchDefects(
+                        @RequestParam(required = false) String defectAreaId,
+                        @RequestParam(required = false) String keyword) {
+                return ResponseEntity.ok(
+                                inspectionService.searchDefects(defectAreaId, keyword));
+        }
 
-    @GetMapping("/defect-areas/search")
-    public ResponseEntity<List<DefectSearchResponse.Area>> searchDefectAreas(
-            @RequestParam(required = false) String keyword) {
-        return ResponseEntity.ok(
-                inspectionService.searchDefectAreas(keyword)
-                        .stream()
-                        .map(a -> new DefectSearchResponse.Area(a.getId(), a.getName()))
-                        .toList());
-    }
+        @GetMapping("/defect-areas/search")
+        public ResponseEntity<List<DefectSearchResponse.Area>> searchDefectAreas(
+                        @RequestParam(required = false) String keyword) {
+                return ResponseEntity.ok(
+                                inspectionService.searchDefectAreas(keyword)
+                                                .stream()
+                                                .map(a -> new DefectSearchResponse.Area(a.getId(), a.getName()))
+                                                .toList());
+        }
 
-    @GetMapping("/paginated")
-    public ResponseEntity<Page<InspectionResponse>> getAllPaginated(
-            @RequestParam(required = false) String section,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+        @GetMapping("/paginated")
+        public ResponseEntity<Page<InspectionListResponse>> getAllPaginated(
+                        @RequestParam(required = false) String section,
+                        @RequestParam(required = false) String lineId,
+                        @RequestParam(required = false) String buyer,
+                        @RequestParam(required = false) String style,
+                        @RequestParam(required = false) String color,
+                        @RequestParam(defaultValue = "DESC") String sortDirection,
+                        @RequestParam(defaultValue = "0") int page,
+                        @RequestParam(defaultValue = "10") int size) {
 
-        Pageable pageable = PageRequest.of(
-                Math.max(page, 0),
-                Math.min(Math.max(size, 1), 100));
+                Pageable pageable = PageRequest.of(
+                                Math.max(page, 0),
+                                Math.min(Math.max(size, 1), 100));
 
-        return ResponseEntity.ok(
-                inspectionService.getAllPaginated(section, pageable));
-    }
+                return ResponseEntity.ok(
+                                inspectionService.getAllPaginated(
+                                                section,
+                                                lineId,
+                                                buyer,
+                                                style,
+                                                color,
+                                                sortDirection,
+                                                pageable));
+        }
+
 }

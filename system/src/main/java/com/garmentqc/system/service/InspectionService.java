@@ -15,6 +15,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.function.Function;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import javax.sql.DataSource;
@@ -26,6 +28,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -35,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.garmentqc.system.dto.DefectSearchResponse;
 import com.garmentqc.system.dto.InspectionDefectRequest;
+import com.garmentqc.system.dto.InspectionListResponse;
 import com.garmentqc.system.dto.InspectionRequest;
 import com.garmentqc.system.dto.InspectionResponse;
 import com.garmentqc.system.enums.Section;
@@ -176,17 +180,18 @@ public class InspectionService {
 
                 Attendance attendance = attendanceRepository
                                 .findByUser_IdAndAttendanceDate(user.getId(), today)
-                                .orElseThrow(() -> new BadRequestException("Anda belum melakukan check-in hari ini. "
-                                                + "Silakan check-in terlebih dahulu sebelum membuat inspeksi."));
+                                .orElseThrow(() -> new BadRequestException(
+                                                "Anda belum melakukan check-in hari ini. "
+                                                                + "Silakan check-in terlebih dahulu sebelum membuat inspeksi."));
 
                 if (attendance.getCheckInAt() == null) {
                         throw new BadRequestException(
-                                        "Anda belum melakukan check-in. " + "Silakan check-in terlebih dahulu.");
+                                        "Anda belum melakukan check-in. Silakan check-in terlebih dahulu.");
                 }
 
                 if (attendance.getCheckOutAt() != null) {
                         throw new BadRequestException(
-                                        "Anda sudah melakukan check-out. " + "Tidak dapat menambahkan inspeksi baru.");
+                                        "Anda sudah melakukan check-out. Tidak dapat menambahkan inspeksi baru.");
                 }
         }
 
@@ -320,185 +325,139 @@ public class InspectionService {
         }
 
         @Transactional(readOnly = true)
-        public Page<InspectionResponse> getAllPaginated(String section, Pageable pageable) {
-                // for (int i = 1; i <= 5; i++) {
-                // long dbTestStart = System.nanoTime();
-
-                // jdbcTemplate.queryForObject("SELECT 1", Integer.class);
-
-                // long dbTestElapsed = (System.nanoTime() - dbTestStart) / 1_000_000;
-
-                // System.out.println(
-                // "[DB TEST] SELECT 1 #" + i + ": " + dbTestElapsed + " ms");
-                // }
-
-                long totalStart = System.nanoTime();
+        public Page<InspectionListResponse> getAllPaginated(
+                        String section,
+                        String lineId,
+                        String buyer,
+                        String style,
+                        String color,
+                        String sortDirection,
+                        Pageable pageable) {
 
                 User currentUser = getCurrentUser();
 
                 String role = currentUser.getRole().name();
-                String selectedSection = normalizeOptional(section);
 
-                if (selectedSection != null && !SUPPORTED_SECTIONS.contains(selectedSection)) {
+                String selectedSection = normalizeOptional(section);
+                lineId = normalizeOptional(lineId);
+                buyer = normalizeOptional(buyer);
+                style = normalizeOptional(style);
+                color = normalizeOptional(color);
+
+                if (selectedSection != null
+                                && !SUPPORTED_SECTIONS.contains(selectedSection)) {
+
                         throw new BadRequestException(
                                         "Section tidak valid. Pilihan: "
                                                         + String.join(", ", SUPPORTED_SECTIONS));
                 }
+
+                Section selected = selectedSection == null
+                                ? null
+                                : Section.valueOf(selectedSection);
+
+                String direction = sortDirection == null
+                                ? "DESC"
+                                : sortDirection.trim().toUpperCase();
+
+                if (!direction.equals("ASC") && !direction.equals("DESC")) {
+                        throw new BadRequestException(
+                                        "Sort direction harus ASC atau DESC");
+                }
+
+                Sort.Direction sort = Sort.Direction.valueOf(direction);
+
                 Pageable safePageable = PageRequest.of(
                                 Math.max(pageable.getPageNumber(), 0),
-                                Math.min(Math.max(pageable.getPageSize(), 1), 100));
-
-                logHikariStats("Before ID query");
-
-                long idQueryStart = System.nanoTime();
-
-                Page<String> idPage;
+                                Math.min(Math.max(pageable.getPageSize(), 1), 100),
+                                Sort.by(sort, Inspection::getCreatedAt)
+                                                .and(Sort.by(sort, Inspection::getId)));
 
                 if (SUPER_ADMIN.equals(role)) {
 
-                        if (selectedSection == null) {
+                        if (selected == null) {
                                 throw new BadRequestException(
                                                 "Super Admin wajib memilih section: "
                                                                 + String.join(", ", SUPPORTED_SECTIONS));
                         }
 
-                        Section selected = Section.valueOf(selectedSection);
-
-                        idPage = inspectionRepository.findIdsByLine_Section(
-                                        selected,
-                                        safePageable);
-
                 } else if (ADMIN.equals(role)) {
 
                         if (currentUser.getSection() == null) {
-                                throw new BadRequestException("Admin belum memiliki section");
+                                throw new BadRequestException(
+                                                "Admin belum memiliki section");
                         }
 
                         Section adminSection = currentUser.getSection();
 
-                        if (selectedSection != null
-                                        && !adminSection.name().equals(selectedSection)) {
+                        if (selected != null && selected != adminSection) {
                                 return Page.empty(safePageable);
                         }
 
-                        idPage = inspectionRepository.findIdsByLine_Section(
-                                        adminSection,
-                                        safePageable);
+                        selected = adminSection;
 
                 } else if (USER.equals(role)) {
 
-                        if (selectedSection == null) {
-                                idPage = inspectionRepository.findIdsBySubmittedBy_Id(
-                                                currentUser.getId(),
-                                                safePageable);
-                        } else {
-                                Section selected = Section.valueOf(selectedSection);
+                } else if (!VISITOR.equals(role)) {
 
-                                idPage = inspectionRepository.findIdsBySubmittedBy_IdAndLine_Section(
-                                                currentUser.getId(),
-                                                selected,
-                                                safePageable);
-                        }
-
-                } else if (VISITOR.equals(role)) {
-
-                        if (selectedSection == null) {
-                                Page<Inspection> inspectionPage = inspectionRepository.findAll(safePageable);
-
-                                Page<InspectionResponse> result = inspectionPage.map(this::toResponse);
-
-                                System.out.println(
-                                                "[PERF] Visitor findAll + mapping: "
-                                                                + ((System.nanoTime() - idQueryStart) / 1_000_000)
-                                                                + " ms");
-
-                                System.out.println(
-                                                "[PERF] Total request service: "
-                                                                + ((System.nanoTime() - totalStart) / 1_000_000)
-                                                                + " ms");
-
-                                return result;
-                        }
-
-                        Section selected = Section.valueOf(selectedSection);
-
-                        idPage = inspectionRepository.findIdsByLine_Section(
-                                        selected,
-                                        safePageable);
-
-                } else {
                         throw new UnauthorizedException(
                                         "Role tidak memiliki izin untuk melihat inspection");
                 }
 
-                long idQueryEnd = System.nanoTime();
+                Page<String> idPage;
 
-                System.out.println(
-                                "[PERF] Fetch inspection IDs + count: "
-                                                + ((idQueryEnd - idQueryStart) / 1_000_000)
-                                                + " ms");
+                if (USER.equals(role)) {
+
+                        idPage = inspectionRepository.findIdsBySubmittedBy_IdAndFilters(
+                                        currentUser.getId(),
+                                        selected,
+                                        lineId,
+                                        buyer,
+                                        style,
+                                        color,
+                                        safePageable);
+
+                } else {
+
+                        idPage = inspectionRepository.findFilteredInspectionIds(
+                                        selected,
+                                        lineId,
+                                        buyer,
+                                        style,
+                                        color,
+                                        safePageable);
+                }
 
                 if (idPage.isEmpty()) {
-                        System.out.println(
-                                        "[PERF] Total request service: "
-                                                        + ((System.nanoTime() - totalStart) / 1_000_000)
-                                                        + " ms");
-
+                        return new PageImpl<>(
+                                        List.of(),
+                                        safePageable,
+                                        idPage.getTotalElements());
+                }
+                if (idPage.isEmpty()) {
                         return new PageImpl<>(
                                         List.of(),
                                         safePageable,
                                         idPage.getTotalElements());
                 }
 
-                logHikariStats("Before detail query");
+                List<InspectionListResponse> inspections = inspectionRepository.findAllListByIdIn(idPage.getContent());
 
-                long detailStart = System.nanoTime();
+                Map<String, InspectionListResponse> inspectionMap = inspections.stream()
+                                .collect(Collectors.toMap(
+                                                InspectionListResponse::id,
+                                                Function.identity()));
 
-                List<Inspection> inspections = inspectionRepository.findAllWithDetailsByIdIn(
-                                idPage.getContent());
-
-                long detailEnd = System.nanoTime();
-
-                logHikariStats("After detail query");
-
-                System.out.println(
-                                "[PERF] Fetch inspection details: "
-                                                + ((detailEnd - detailStart) / 1_000_000)
-                                                + " ms");
-
-                Map<String, Inspection> inspectionMap = new HashMap<>();
-
-                for (Inspection inspection : inspections) {
-                        inspectionMap.put(inspection.getId(), inspection);
-                }
-
-                long mappingStart = System.nanoTime();
-
-                List<InspectionResponse> responses = idPage.getContent()
+                List<InspectionListResponse> responses = idPage.getContent()
                                 .stream()
                                 .map(inspectionMap::get)
                                 .filter(Objects::nonNull)
-                                .map(this::toResponse)
                                 .toList();
 
-                long mappingEnd = System.nanoTime();
-
-                System.out.println(
-                                "[PERF] Inspection mapping: "
-                                                + ((mappingEnd - mappingStart) / 1_000_000)
-                                                + " ms");
-
-                Page<InspectionResponse> result = new PageImpl<>(
+                return new PageImpl<>(
                                 responses,
                                 safePageable,
                                 idPage.getTotalElements());
-
-                System.out.println(
-                                "[PERF] Total request service: "
-                                                + ((System.nanoTime() - totalStart) / 1_000_000)
-                                                + " ms");
-
-                return result;
         }
 
         @Transactional
@@ -577,6 +536,15 @@ public class InspectionService {
                 Inspection inspection = findInspection(id);
 
                 validateInspectionAccess(currentUser, inspection);
+
+                String role = currentUser.getRole().name();
+
+                if (USER.equals(role)) {
+                        validateQcAttendance(currentUser);
+                } else if (!ADMIN.equals(role) && !SUPER_ADMIN.equals(role)) {
+                        throw new AccessDeniedException(
+                                        "Role tidak memiliki izin untuk menghapus inspection");
+                }
 
                 inspectionRepository.delete(inspection);
         }

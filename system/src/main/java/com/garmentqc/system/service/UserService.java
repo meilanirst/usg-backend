@@ -72,23 +72,46 @@ public class UserService {
         }
 
         @Transactional(readOnly = true)
-        public Page<CreateUserResponse> getAllUsersPaginated(Pageable pageable) {
+        public Page<CreateUserResponse> getAllUsersPaginated(
+                        Section section,
+                        String lineId,
+                        Pageable pageable) {
+
                 User currentUser = getCurrentUser();
 
-                if (currentUser.getRole() == Role.SUPER_ADMIN) {
-                        return toResponsePage(userRepository.findAll(pageable));
+                if (lineId != null && lineId.isBlank()) {
+                        lineId = null;
                 }
 
-                if (currentUser.getRole() == Role.ADMIN) {
+                Page<User> users;
+
+                if (currentUser.getRole() == Role.SUPER_ADMIN) {
+
+                        users = userRepository.findAllFiltered(
+                                        section,
+                                        lineId,
+                                        pageable);
+
+                } else if (currentUser.getRole() == Role.ADMIN) {
+
                         validateAdminSection(currentUser);
 
-                        return toResponsePage(
-                                        userRepository.findBySection(
-                                                        currentUser.getSection(),
-                                                        pageable));
+                        if (section != null && section != currentUser.getSection()) {
+                                throw new BadRequestException(
+                                                "Anda hanya dapat melihat user pada section Anda");
+                        }
+
+                        users = userRepository.findAllFiltered(
+                                        currentUser.getSection(),
+                                        lineId,
+                                        pageable);
+
+                } else {
+                        throw new BadRequestException(
+                                        "Anda tidak memiliki akses untuk melihat daftar user");
                 }
 
-                throw new BadRequestException("Anda tidak memiliki akses untuk melihat daftar user");
+                return toResponsePage(users);
         }
 
         @Transactional(readOnly = true)

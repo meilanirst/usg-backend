@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +17,7 @@ import com.garmentqc.system.dto.AttendanceCorrectionRequest;
 import com.garmentqc.system.dto.AttendanceResponse;
 import com.garmentqc.system.dto.CreateAttendanceStatusRequest;
 import com.garmentqc.system.enums.Section;
+import com.garmentqc.system.exception.BadRequestException;
 import com.garmentqc.system.service.AttendanceManagementService;
 
 import jakarta.validation.Valid;
@@ -90,83 +92,108 @@ public class AttendanceManagementSuperAdminController {
                                 request);
         }
 
-        @GetMapping("/all/paginated")
-        public ResponseEntity<Page<AttendanceResponse>> getAllAttendancesPaginated(
-                        Authentication authentication,
-                        @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
-
-                Pageable pageable = PageRequest.of(
-                                Math.max(page, 0),
-                                Math.min(Math.max(size, 1), 100));
-
-                return ResponseEntity.ok(
-                                attendanceManagementService.getAllAttendancesPaginated(
-                                                authentication.getName(), pageable));
-        }
-
-        @GetMapping("/user/{userId}/paginated")
-        public ResponseEntity<Page<AttendanceResponse>> getAttendancesByUserIdPaginated(
-                        Authentication authentication,
-                        @PathVariable String userId,
-                        @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
-
-                Pageable pageable = PageRequest.of(
-                                Math.max(page, 0),
-                                Math.min(Math.max(size, 1), 100));
-
-                return ResponseEntity.ok(
-                                attendanceManagementService.getAttendancesByUserIdPaginated(
-                                                authentication.getName(), userId, pageable));
-        }
-
-        @GetMapping("/date/paginated")
-        public ResponseEntity<Page<AttendanceResponse>> getAttendancesByDatePaginated(
+        @GetMapping("/paginated")
+        public ResponseEntity<Page<AttendanceResponse>> getAttendancesPaginated(
                         Authentication authentication,
                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                        @RequestParam(required = false) String userId,
+                        @RequestParam(required = false) Section section,
+                        @RequestParam(required = false) String lineId,
                         @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
+                        @RequestParam(defaultValue = "10") int size,
+                        @RequestParam(defaultValue = "DESC") String sortDirection) {
+
+                Sort.Direction direction;
+
+                try {
+                        direction = Sort.Direction.fromString(sortDirection);
+                } catch (IllegalArgumentException e) {
+                        throw new BadRequestException("Sort direction harus ASC atau DESC");
+                }
 
                 Pageable pageable = PageRequest.of(
                                 Math.max(page, 0),
-                                Math.min(Math.max(size, 1), 100));
+                                Math.min(Math.max(size, 1), 100),
+                                Sort.by(direction, "attendanceDate")
+                                                .and(Sort.by(direction, "id")));
 
                 return ResponseEntity.ok(
                                 attendanceManagementService.getAttendancesPaginated(
-                                                authentication.getName(), date, pageable));
+                                                authentication.getName(),
+                                                date,
+                                                userId,
+                                                section,
+                                                lineId,
+                                                pageable));
         }
 
-        @GetMapping("/section/paginated")
-        public ResponseEntity<Page<AttendanceResponse>> getAttendancesBySectionPaginated(
-                        Authentication authentication,
-                        @RequestParam Section section,
-                        @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
+        // @GetMapping("/user/{userId}/paginated")
+        // public ResponseEntity<Page<AttendanceResponse>>
+        // getAttendancesByUserIdPaginated(
+        // Authentication authentication,
+        // @PathVariable String userId,
+        // @RequestParam(defaultValue = "0") int page,
+        // @RequestParam(defaultValue = "10") int size) {
 
-                Pageable pageable = PageRequest.of(
-                                Math.max(page, 0),
-                                Math.min(Math.max(size, 1), 100));
+        // Pageable pageable = PageRequest.of(
+        // Math.max(page, 0),
+        // Math.min(Math.max(size, 1), 100));
 
-                return ResponseEntity.ok(
-                                attendanceManagementService.getAttendancesBySectionPaginated(
-                                                authentication.getName(), section, pageable));
-        }
+        // return ResponseEntity.ok(
+        // attendanceManagementService.getAttendancesByUserIdPaginated(
+        // authentication.getName(), userId, pageable));
+        // }
 
-        @GetMapping("/section/line/paginated")
-        public ResponseEntity<Page<AttendanceResponse>> getAttendancesBySectionAndLinePaginated(
-                        Authentication authentication,
-                        @RequestParam Section section,
-                        @RequestParam String lineId,
-                        @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
+        // @GetMapping("/date/paginated")
+        // public ResponseEntity<Page<AttendanceResponse>>
+        // getAttendancesByDatePaginated(
+        // Authentication authentication,
+        // @RequestParam(required = false) @DateTimeFormat(iso =
+        // DateTimeFormat.ISO.DATE) LocalDate date,
+        // @RequestParam(defaultValue = "0") int page,
+        // @RequestParam(defaultValue = "10") int size) {
 
-                Pageable pageable = PageRequest.of(
-                                Math.max(page, 0),
-                                Math.min(Math.max(size, 1), 100));
+        // Pageable pageable = PageRequest.of(
+        // Math.max(page, 0),
+        // Math.min(Math.max(size, 1), 100));
 
-                return ResponseEntity.ok(
-                                attendanceManagementService.getAttendancesBySectionAndLinePaginated(
-                                                authentication.getName(), section, lineId, pageable));
-        }
+        // return ResponseEntity.ok(
+        // attendanceManagementService.getAttendancesPaginated(
+        // authentication.getName(), date, pageable));
+        // }
+
+        // @GetMapping("/section/paginated")
+        // public ResponseEntity<Page<AttendanceResponse>>
+        // getAttendancesBySectionPaginated(
+        // Authentication authentication,
+        // @RequestParam Section section,
+        // @RequestParam(defaultValue = "0") int page,
+        // @RequestParam(defaultValue = "10") int size) {
+
+        // Pageable pageable = PageRequest.of(
+        // Math.max(page, 0),
+        // Math.min(Math.max(size, 1), 100));
+
+        // return ResponseEntity.ok(
+        // attendanceManagementService.getAttendancesBySectionPaginated(
+        // authentication.getName(), section, pageable));
+        // }
+
+        // @GetMapping("/section/line/paginated")
+        // public ResponseEntity<Page<AttendanceResponse>>
+        // getAttendancesBySectionAndLinePaginated(
+        // Authentication authentication,
+        // @RequestParam Section section,
+        // @RequestParam String lineId,
+        // @RequestParam(defaultValue = "0") int page,
+        // @RequestParam(defaultValue = "10") int size) {
+
+        // Pageable pageable = PageRequest.of(
+        // Math.max(page, 0),
+        // Math.min(Math.max(size, 1), 100));
+
+        // return ResponseEntity.ok(
+        // attendanceManagementService.getAttendancesBySectionAndLinePaginated(
+        // authentication.getName(), section, lineId, pageable));
+        // }
 }

@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -85,19 +86,35 @@ public class CuttingInspectionUserController {
                         @RequestParam(required = false) String search, @AuthenticationPrincipal User currentUser) {
                 return ResponseEntity.ok(cuttingInspectionService.searchDefectTypes(processCheck, search, currentUser));
         }
+ @GetMapping("/paginated")
+    public ResponseEntity<Page<CuttingInspectionResponse>> getAllPaginated(
+            @RequestParam(required = false) String buyer,
+            @RequestParam(required = false) String style,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "DESC") String sortDirection,
+            @AuthenticationPrincipal User currentUser) {
 
-        @GetMapping("/paginated")
-        public ResponseEntity<Page<CuttingInspectionResponse>> getAllPaginated(
-                        @AuthenticationPrincipal User currentUser,
-                        @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
+        Sort.Direction direction;
 
-                Pageable pageable = PageRequest.of(
-                                Math.max(page, 0),
-                                Math.min(Math.max(size, 1), 100));
-
-                return ResponseEntity.ok(
-                                cuttingInspectionService.getAllPaginated(
-                                                currentUser, pageable));
+        try {
+            direction = Sort.Direction.fromString(sortDirection);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "Sort direction harus ASC atau DESC");
         }
+
+        Pageable pageable = PageRequest.of(
+                Math.max(page, 0),
+                Math.min(Math.max(size, 1), 100),
+                Sort.by(direction, "createdAt")
+                        .and(Sort.by(direction, "id")));
+
+        return ResponseEntity.ok(
+                cuttingInspectionService.getAllPaginated(
+                        currentUser,
+                        buyer,
+                        style,
+                        pageable));
+    }
 }

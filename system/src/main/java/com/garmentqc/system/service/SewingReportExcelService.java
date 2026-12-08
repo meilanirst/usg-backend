@@ -778,6 +778,7 @@ public class SewingReportExcelService {
                     workbook, GREEN_TOTAL,
                     IndexedColors.DARK_GREEN.getIndex(),
                     (short) 9, true, HorizontalAlignment.CENTER);
+                    
             grandPercentageStyle.setDataFormat(
                     workbook.createDataFormat().getFormat("0.00%"));
         }

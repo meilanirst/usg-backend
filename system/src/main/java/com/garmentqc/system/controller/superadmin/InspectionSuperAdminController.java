@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.garmentqc.system.dto.BuyerResponse;
 import com.garmentqc.system.dto.DefectSearchResponse;
+import com.garmentqc.system.dto.InspectionListResponse;
 import com.garmentqc.system.dto.InspectionRequest;
 import com.garmentqc.system.dto.InspectionResponse;
 import com.garmentqc.system.service.BuyerService;
@@ -65,7 +66,7 @@ public class InspectionSuperAdminController {
         return ResponseEntity.noContent().build();
     }
 
-            @GetMapping("/all/buyer")
+    @GetMapping("/all/buyer")
     public ResponseEntity<?> getAllBuyers() {
         return ResponseEntity.ok(buyerService.getAllBuyers());
     }
@@ -94,8 +95,13 @@ public class InspectionSuperAdminController {
     }
 
     @GetMapping("/paginated")
-    public ResponseEntity<Page<InspectionResponse>> getAllPaginated(
+    public ResponseEntity<Page<InspectionListResponse>> getAllPaginated(
             @RequestParam(required = false) String section,
+            @RequestParam(required = false) String lineId,
+            @RequestParam(required = false) String buyer,
+            @RequestParam(required = false) String style,
+            @RequestParam(required = false) String color,
+            @RequestParam(defaultValue = "DESC") String sortDirection,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
 
@@ -104,6 +110,14 @@ public class InspectionSuperAdminController {
                 Math.min(Math.max(size, 1), 100));
 
         return ResponseEntity.ok(
-                inspectionService.getAllPaginated(section, pageable));
+                inspectionService.getAllPaginated(
+                        section,
+                        lineId,
+                        buyer,
+                        style,
+                        color,
+                        sortDirection,
+                        pageable));
     }
+
 }

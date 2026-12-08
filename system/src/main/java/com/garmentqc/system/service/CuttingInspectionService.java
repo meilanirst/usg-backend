@@ -101,23 +101,31 @@ public class CuttingInspectionService {
         @Transactional(readOnly = true)
         public Page<CuttingInspectionResponse> getAllPaginated(
                         User currentUser,
+                        String buyer,
+                        String style,
                         Pageable pageable) {
 
                 validateCuttingSection(currentUser);
+
+                buyer = buyer == null ? "" : buyer.trim();
+                style = style == null ? "" : style.trim();
 
                 Page<CuttingInspection> inspections;
 
                 if ("USER".equals(currentUser.getRole().name())) {
 
-                        inspections = inspectionRepository
-                                        .findBySubmittedByIdOrderByCreatedAtDescIdDesc(
-                                                        currentUser.getId(),
-                                                        pageable);
+                        inspections = inspectionRepository.findFilteredByUser(
+                                        currentUser.getId(),
+                                        buyer,
+                                        style,
+                                        pageable);
 
                 } else {
 
-                        inspections = inspectionRepository
-                                        .findAllByOrderByCreatedAtDescIdDesc(pageable);
+                        inspections = inspectionRepository.findFiltered(
+                                        buyer,
+                                        style,
+                                        pageable);
                 }
 
                 List<String> inspectionIds = inspections.getContent()
@@ -127,13 +135,12 @@ public class CuttingInspectionService {
 
                 Map<String, List<CuttingInspectionItem>> itemsByInspection = inspectionIds.isEmpty()
                                 ? Map.of()
-                                : itemRepository
-                                                .findAllWithDetailsByInspectionIds(inspectionIds)
+                                : itemRepository.findAllWithDetailsByInspectionIds(inspectionIds)
                                                 .stream()
                                                 .collect(Collectors.groupingBy(
                                                                 item -> item.getCuttingInspection().getId()));
 
-                return inspections.map(inspection -> toResponse(
+                return inspections.map(inspection -> toPaginationResponse(
                                 inspection,
                                 itemsByInspection.getOrDefault(
                                                 inspection.getId(),
@@ -684,5 +691,52 @@ public class CuttingInspectionService {
                 }
 
                 return value.trim();
+        }
+
+        private CuttingInspectionResponse toPaginationResponse(
+                        CuttingInspection inspection,
+                        List<CuttingInspectionItem> items) {
+
+                Line line = inspection.getLine();
+                User submittedBy = inspection.getSubmittedBy();
+
+                List<CuttingInspectionResponse.StyleItemResponse> itemResponses = new ArrayList<>();
+
+                for (CuttingInspectionItem item : items) {
+
+                        Style style = item.getStyle();
+                        Buyer buyer = style != null ? style.getBuyer() : null;
+
+                        int quantityInspect = item.getQuantityInspect() == null
+                                        ? 0
+                                        : item.getQuantityInspect();
+
+                        itemResponses.add(
+                                        new CuttingInspectionResponse.StyleItemResponse(
+                                                        item.getId(),
+                                                        buyer != null ? buyer.getId() : null,
+                                                        buyer != null ? buyer.getName() : null,
+                                                        style != null ? style.getId() : null,
+                                                        style != null ? style.getStyleCode() : null,
+                                                        item.getLot(),
+                                                        item.getOperatorName(),
+                                                        quantityInspect,
+                                                        0,
+                                                        null,
+                                                        null,
+                                                        0.0));
+                }
+
+                return new CuttingInspectionResponse(
+                                inspection.getId(),
+                                inspection.getProcessCheck(),
+                                line.getId(),
+                                line.getName(),
+                                submittedBy.getId(),
+                                submittedBy.getNama(),
+                                inspection.getComment(),
+                                itemResponses,
+                                inspection.getCreatedAt(),
+                                inspection.getUpdatedAt());
         }
 }

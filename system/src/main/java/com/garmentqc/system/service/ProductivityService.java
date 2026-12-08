@@ -10,18 +10,28 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.garmentqc.system.dto.DailyProductivityResponse;
 import com.garmentqc.system.dto.HourlyProductivityResponse;
 import com.garmentqc.system.dto.ProductivitySummaryResponse;
+import com.garmentqc.system.dto.SectionProductivityPeriodSummaryResponse;
 import com.garmentqc.system.dto.SectionProductivitySummaryResponse;
+import com.garmentqc.system.enums.Role;
 import com.garmentqc.system.enums.Section;
 import com.garmentqc.system.exception.BadRequestException;
 import com.garmentqc.system.exception.ResourceNotFoundException;
@@ -38,6 +48,7 @@ import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class ProductivityService {
 
         private static final ZoneId ZONE = ZoneId.of("Asia/Jakarta");
@@ -49,86 +60,45 @@ public class ProductivityService {
         private final InspectionRepository inspectionRepository;
         private final SectionProductivityTargetRepository targetRepository;
 
-        public DailyProductivityResponse getDailyProductivity(String username, LocalDate date) {
+        public DailyProductivityResponse getDailyProductivity(
+                        String username,
+                        LocalDate date) {
+
                 User user = getUser(username);
 
                 if (user.getSection() == null) {
-                        throw new BadRequestException("User belum memiliki section.");
+                        throw new BadRequestException(
+                                        "User belum memiliki section.");
                 }
 
                 Attendance attendance = attendanceRepository
                                 .findByUser_IdAndAttendanceDate(user.getId(), date)
-                                .orElseThrow(() -> new ResourceNotFoundException("Data absensi tidak ditemukan."));
-                validateAttendance(attendance);
-
-                if (attendance.getCheckOutAt() == null) {
-                        throw new BadRequestException("Produktivitas harian tersedia setelah check-out.");
-                }
+                                .orElseThrow(() -> new BadRequestException(
+                                                "Attendance tidak ditemukan untuk tanggal tersebut."));
 
                 int targetPerHour = getTargetPerHour(user);
 
-                long attendanceMinutes = ChronoUnit.MINUTES.between(
-                                attendance.getCheckInAt(),
-                                attendance.getCheckOutAt());
-
-                int breakMinutes = attendance.getBreakMinutes() != null
-                                ? attendance.getBreakMinutes()
-                                : 0;
-
-                int effectiveMinutes = attendance.getEffectiveMinutes() != null
-                                ? attendance.getEffectiveMinutes()
-                                : 0;
-
-                int effectiveHours = effectiveMinutes / 60;
-                int targetEffectiveMinutes = effectiveHours * 60;
-                double dailyTarget = (double) targetPerHour * effectiveHours;
-
-                List<Inspection> inspections = getDailyInspections(user, date);
-
-                int totalInspected = inspections.stream()
-                                .filter(i -> i.getCreatedAt() != null)
-                                .filter(i -> !i.getCreatedAt().isBefore(attendance.getCheckInAt()))
-                                .filter(i -> !i.getCreatedAt().isAfter(attendance.getCheckOutAt()))
-                                .mapToInt(i -> i.getInspectQuantity() != null
-                                                ? i.getInspectQuantity()
-                                                : 0)
-                                .sum();
-
-                double dailyRate = calculateRate(totalInspected, dailyTarget);
-
-                int remaining = Math.max(
-                                0,
-                                (int) Math.ceil(dailyTarget - totalInspected));
-
-                ProductivitySummaryResponse summary = new ProductivitySummaryResponse(
-                                user.getUsername(),
-                                user.getNama(),
-                                user.getSection().name(),
-                                date.toString(),
-                                totalInspected,
-                                effectiveMinutes,
-                                round(dailyTarget),
-                                round(dailyRate),
-                                remaining);
-
-                List<HourlyProductivityResponse> hourly = calculateDailyHourlyProductivity(
+                return calculateDailyProductivity(
+                                user,
                                 attendance,
-                                inspections,
-                                targetPerHour,
-                                targetEffectiveMinutes);
-
-                return new DailyProductivityResponse(summary, hourly);
+                                targetPerHour);
         }
 
-        public ProductivitySummaryResponse getLiveProductivitySummary(String username) {
+        public ProductivitySummaryResponse getLiveProductivitySummary(
+                        String username) {
+
                 return getLiveProductivityResult(username).summary();
         }
 
-        public List<HourlyProductivityResponse> getLiveHourlyProductivity(String username) {
+        public List<HourlyProductivityResponse> getLiveHourlyProductivity(
+                        String username) {
+
                 return getLiveProductivityResult(username).hourly();
         }
 
-        public DailyProductivityResponse getLiveProductivity(String username) {
+        public DailyProductivityResponse getLiveProductivity(
+                        String username) {
+
                 LiveProductivityResult result = getLiveProductivityResult(username);
 
                 return new DailyProductivityResponse(
@@ -136,35 +106,38 @@ public class ProductivityService {
                                 result.hourly());
         }
 
-        public DailyProductivityResponse getDailyProductivityForAdmin(String viewerUsername, String targetUserId,
+        public DailyProductivityResponse getDailyProductivityForAdmin(
+                        String viewerUsername,
+                        String targetUserId,
                         LocalDate date) {
+
                 User targetUser = validateProductivityAccess(
                                 viewerUsername,
                                 targetUserId);
 
-                return getDailyProductivity(
-                                targetUser.getUsername(),
-                                date);
+                return getDailyProductivity(targetUser.getUsername(), date);
         }
 
-        public ProductivitySummaryResponse getLiveProductivitySummaryForAdmin(String viewerUsername,
+        public ProductivitySummaryResponse getLiveProductivitySummaryForAdmin(
+                        String viewerUsername,
                         String targetUserId) {
+
                 User targetUser = validateProductivityAccess(
                                 viewerUsername,
                                 targetUserId);
 
-                return getLiveProductivitySummary(
-                                targetUser.getUsername());
+                return getLiveProductivitySummary(targetUser.getUsername());
         }
 
-        public List<HourlyProductivityResponse> getLiveHourlyProductivityForAdmin(String viewerUsername,
+        public List<HourlyProductivityResponse> getLiveHourlyProductivityForAdmin(
+                        String viewerUsername,
                         String targetUserId) {
+
                 User targetUser = validateProductivityAccess(
                                 viewerUsername,
                                 targetUserId);
 
-                return getLiveHourlyProductivity(
-                                targetUser.getUsername());
+                return getLiveHourlyProductivity(targetUser.getUsername());
         }
 
         public List<ProductivitySummaryResponse> getSectionDailyProductivity(
@@ -173,39 +146,76 @@ public class ProductivityService {
                         LocalDate date) {
 
                 Section section = validateProductivitySection(sectionName);
-
                 validateSectionAccess(viewerUsername, section);
 
                 if (date == null) {
                         throw new BadRequestException("Tanggal wajib diisi.");
                 }
 
-                List<User> users = userRepository.findBySection(section);
+                List<User> users = getSectionQcUsers(section);
+
+                if (users.isEmpty()) {
+                        return List.of();
+                }
+
+                Map<String, Attendance> attendanceMap = getAttendanceMap(users, date);
+
+                Map<String, List<Inspection>> inspectionMap = getInspectionMap(users, date);
+
+                int targetPerHour = getSectionTargetPerHour(section);
 
                 List<ProductivitySummaryResponse> result = new ArrayList<>();
 
-                users.stream()
-                                .filter(user -> user.getRole() != null
-                                                && "USER".equals(user.getRole().name()))
-                                .sorted(Comparator.comparing(
-                                                User::getNama,
-                                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
-                                .forEach(user -> {
-                                        Attendance attendance = attendanceRepository
-                                                        .findByUser_IdAndAttendanceDate(user.getId(), date)
-                                                        .orElse(null);
+                for (User user : users) {
 
-                                        if (attendance == null
-                                                        || attendance.getCheckInAt() == null
-                                                        || attendance.getCheckOutAt() == null
-                                                        || !attendance.getCheckOutAt()
-                                                                        .isAfter(attendance.getCheckInAt())) {
-                                                return;
-                                        }
+                        Attendance attendance = attendanceMap.get(user.getId());
 
-                                        result.add(getDailyProductivity(user.getUsername(), date)
-                                                        .summary());
-                                });
+                        if (!hasCompletedAttendance(attendance)) {
+                                continue;
+                        }
+
+                        List<Inspection> inspections = inspectionMap.getOrDefault(
+                                        user.getId(),
+                                        List.of());
+
+                        result.add(calculateDailySummary(
+                                        user,
+                                        attendance,
+                                        inspections,
+                                        date,
+                                        targetPerHour));
+                }
+
+                return result;
+        }
+
+        public List<DailyProductivityResponse> getDailyProductivityRange(
+                        String username,
+                        LocalDate startDate,
+                        LocalDate endDate) {
+
+                validateDateRange(startDate, endDate);
+
+                User user = getUser(username);
+
+                if (user.getSection() == null) {
+                        throw new BadRequestException("User belum memiliki section.");
+                }
+
+                List<DailyProductivityResponse> result = new ArrayList<>();
+
+                for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
+
+                        Attendance attendance = attendanceRepository
+                                        .findByUser_IdAndAttendanceDate(user.getId(), date)
+                                        .orElse(null);
+
+                        if (!hasCompletedAttendance(attendance)) {
+                                continue;
+                        }
+
+                        result.add(getDailyProductivity(username, date));
+                }
 
                 return result;
         }
@@ -215,38 +225,108 @@ public class ProductivityService {
                         String sectionName) {
 
                 Section section = validateProductivitySection(sectionName);
-
                 validateSectionAccess(viewerUsername, section);
 
                 LocalDate today = LocalDate.now(ZONE);
                 Instant now = Instant.now();
 
-                List<User> users = userRepository.findBySection(section);
+                List<User> users = getSectionQcUsers(section);
+
+                if (users.isEmpty()) {
+                        return List.of();
+                }
+
+                Map<String, Attendance> attendanceMap = getAttendanceMap(users, today);
+
+                Map<String, List<Inspection>> inspectionMap = getInspectionMap(users, today);
+
+                int targetPerHour = getSectionTargetPerHour(section);
 
                 List<ProductivitySummaryResponse> result = new ArrayList<>();
 
-                users.stream()
-                                .filter(user -> user.getRole() != null
-                                                && "USER".equals(user.getRole().name()))
-                                .sorted(Comparator.comparing(
-                                                User::getNama,
-                                                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
-                                .forEach(user -> {
-                                        Attendance attendance = attendanceRepository
-                                                        .findByUser_IdAndAttendanceDate(user.getId(), today)
-                                                        .orElse(null);
+                for (User user : users) {
 
-                                        if (attendance == null
-                                                        || attendance.getCheckInAt() == null
-                                                        || attendance.getCheckOutAt() != null
-                                                        || !now.isAfter(attendance.getCheckInAt())) {
-                                                return;
-                                        }
+                        Attendance attendance = attendanceMap.get(user.getId());
 
-                                        result.add(getLiveProductivitySummary(user.getUsername()));
-                                });
+                        if (!hasActiveAttendance(attendance, now)) {
+                                continue;
+                        }
+
+                        List<Inspection> inspections = inspectionMap.getOrDefault(
+                                        user.getId(),
+                                        List.of());
+
+                        result.add(calculateLiveSummary(
+                                        user,
+                                        attendance,
+                                        inspections,
+                                        targetPerHour,
+                                        today,
+                                        now));
+                }
 
                 return result;
+        }
+
+        public Page<ProductivitySummaryResponse> getSectionLiveProductivityPaginated(
+                        String viewerUsername,
+                        String sectionName,
+                        Pageable pageable) {
+
+                List<ProductivitySummaryResponse> result = getSectionLiveProductivity(
+                                viewerUsername,
+                                sectionName);
+
+                List<ProductivitySummaryResponse> sortedResult = new ArrayList<>(result);
+
+                Comparator<ProductivitySummaryResponse> comparator = switch (pageable.getSort().stream()
+                                .findFirst()
+                                .map(Sort.Order::getProperty)
+                                .orElse("username")) {
+
+                        case "nama" -> Comparator.comparing(
+                                        ProductivitySummaryResponse::nama,
+                                        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+
+                        case "productivityRate" -> Comparator.comparing(
+                                        ProductivitySummaryResponse::productivityRate,
+                                        Comparator.nullsLast(Double::compareTo));
+
+                        case "inspectedQuantity" -> Comparator.comparing(
+                                        ProductivitySummaryResponse::inspectedQuantity,
+                                        Comparator.nullsLast(Integer::compareTo));
+
+                        default -> Comparator.comparing(
+                                        ProductivitySummaryResponse::username,
+                                        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+                };
+
+                Sort.Direction direction = pageable.getSort().stream()
+                                .findFirst()
+                                .map(Sort.Order::getDirection)
+                                .orElse(Sort.Direction.ASC);
+
+                if (direction == Sort.Direction.DESC) {
+                        comparator = comparator.reversed();
+                }
+
+                sortedResult.sort(comparator);
+
+                int start = (int) pageable.getOffset();
+
+                if (start >= sortedResult.size()) {
+                        return new PageImpl<>(
+                                        List.of(),
+                                        pageable,
+                                        sortedResult.size());
+                }
+
+                int end = Math.min(start + pageable.getPageSize(), sortedResult.size());
+
+                return new PageImpl<>(
+                                sortedResult.subList(start, end),
+                                pageable,
+                                sortedResult.size());
         }
 
         public SectionProductivitySummaryResponse getSectionDailySummary(
@@ -261,50 +341,25 @@ public class ProductivityService {
                         throw new BadRequestException("Tanggal wajib diisi.");
                 }
 
-                List<User> users = userRepository.findBySection(section);
+                List<ProductivitySummaryResponse> summaries = getSectionDailyProductivity(
+                                viewerUsername,
+                                sectionName,
+                                date);
 
-                int completedOperators = 0;
-                int totalInspected = 0;
-                double totalTarget = 0;
+                int completedOperators = summaries.size();
 
-                for (User user : users) {
+                int totalInspected = summaries.stream()
+                                .mapToInt(s -> valueOrZero(s.inspectedQuantity()))
+                                .sum();
 
-                        if (user.getRole() == null
-                                        || !"USER".equals(user.getRole().name())) {
-                                continue;
-                        }
+                double totalTarget = summaries.stream()
+                                .mapToDouble(s -> valueOrZero(s.targetQuantity()))
+                                .sum();
 
-                        Attendance attendance = attendanceRepository
-                                        .findByUser_IdAndAttendanceDate(user.getId(), date)
-                                        .orElse(null);
+                double rate = calculateRate(totalInspected, totalTarget);
 
-                        if (attendance == null
-                                        || attendance.getCheckInAt() == null
-                                        || attendance.getCheckOutAt() == null
-                                        || !attendance.getCheckOutAt()
-                                                        .isAfter(attendance.getCheckInAt())) {
-                                continue;
-                        }
-
-                        ProductivitySummaryResponse summary = getDailyProductivity(user.getUsername(), date).summary();
-
-                        totalInspected += summary.inspectedQuantity() != null
-                                        ? summary.inspectedQuantity()
-                                        : 0;
-
-                        totalTarget += summary.targetQuantity() != null
-                                        ? summary.targetQuantity()
-                                        : 0;
-
-                        completedOperators++;
-                }
-
-                double productivityRate = calculateRate(
-                                totalInspected, totalTarget);
-
-                int remainingQuantity = Math.max(
-                                0,
-                                (int) Math.ceil(totalTarget - totalInspected));
+                int roundedTarget = (int) Math.round(totalTarget);
+                int remaining = Math.max(0, roundedTarget - totalInspected);
 
                 return new SectionProductivitySummaryResponse(
                                 section.name(),
@@ -313,9 +368,9 @@ public class ProductivityService {
                                 0,
                                 completedOperators,
                                 totalInspected,
-                                (int) Math.round(totalTarget),
-                                round(productivityRate),
-                                remainingQuantity);
+                                roundedTarget,
+                                round(rate),
+                                remaining);
         }
 
         public SectionProductivitySummaryResponse getSectionLiveSummary(
@@ -328,23 +383,29 @@ public class ProductivityService {
                 LocalDate today = LocalDate.now(ZONE);
                 Instant now = Instant.now();
 
-                List<User> users = userRepository.findBySection(section);
+                List<User> users = getSectionQcUsers(section);
+
+                if (users.isEmpty()) {
+                        return new SectionProductivitySummaryResponse(
+                                        section.name(),
+                                        today.toString(),
+                                        0, 0, 0, 0, 0, 0, 0);
+                }
+
+                Map<String, Attendance> attendanceMap = getAttendanceMap(users, today);
+
+                Map<String, List<Inspection>> inspectionMap = getInspectionMap(users, today);
+
+                int targetPerHour = getSectionTargetPerHour(section);
 
                 int activeOperators = 0;
                 int completedOperators = 0;
                 int totalInspected = 0;
-                int totalTarget = 0;
+                double totalTarget = 0;
 
                 for (User user : users) {
 
-                        if (user.getRole() == null
-                                        || !"USER".equals(user.getRole().name())) {
-                                continue;
-                        }
-
-                        Attendance attendance = attendanceRepository
-                                        .findByUser_IdAndAttendanceDate(user.getId(), today)
-                                        .orElse(null);
+                        Attendance attendance = attendanceMap.get(user.getId());
 
                         if (attendance == null
                                         || attendance.getCheckInAt() == null
@@ -352,41 +413,51 @@ public class ProductivityService {
                                 continue;
                         }
 
+                        List<Inspection> inspections = inspectionMap.getOrDefault(
+                                        user.getId(),
+                                        List.of());
+
                         ProductivitySummaryResponse summary;
 
                         if (attendance.getCheckOutAt() != null) {
 
-                                if (!attendance.getCheckOutAt()
-                                                .isAfter(attendance.getCheckInAt())) {
+                                if (!hasCompletedAttendance(attendance)) {
                                         continue;
                                 }
 
-                                summary = getDailyProductivity(
-                                                user.getUsername(), today).summary();
+                                summary = calculateDailySummary(
+                                                user,
+                                                attendance,
+                                                inspections,
+                                                today,
+                                                targetPerHour);
 
                                 completedOperators++;
 
                         } else {
 
-                                summary = getLiveProductivitySummary(
-                                                user.getUsername());
+                                summary = calculateLiveSummary(
+                                                user,
+                                                attendance,
+                                                inspections,
+                                                targetPerHour,
+                                                today,
+                                                now);
 
                                 activeOperators++;
                         }
 
-                        totalInspected += summary.inspectedQuantity();
-                        totalTarget += summary.targetQuantity();
+                        totalInspected += valueOrZero(summary.inspectedQuantity());
+                        totalTarget += valueOrZero(summary.targetQuantity());
                 }
 
                 int totalOperators = activeOperators + completedOperators;
 
-                double productivityRate = calculateRate(
-                                totalInspected,
-                                totalTarget);
+                double rate = calculateRate(totalInspected, totalTarget);
 
-                int remainingQuantity = Math.max(
+                int remaining = Math.max(
                                 0,
-                                totalTarget - totalInspected);
+                                (int) Math.round(totalTarget) - totalInspected);
 
                 return new SectionProductivitySummaryResponse(
                                 section.name(),
@@ -395,12 +466,125 @@ public class ProductivityService {
                                 activeOperators,
                                 completedOperators,
                                 totalInspected,
-                                totalTarget,
-                                round(productivityRate),
-                                remainingQuantity);
+                                (int) Math.round(totalTarget),
+                                round(rate),
+                                remaining);
+        }
+
+        public Page<DailyProductivityResponse> getDailyProductivityRangePaginated(
+                        String username,
+                        LocalDate startDate,
+                        LocalDate endDate,
+                        Pageable pageable) {
+
+                validateDateRange(startDate, endDate);
+
+                User user = getUser(username);
+
+                if (user.getSection() == null) {
+                        throw new BadRequestException(
+                                        "User belum memiliki section.");
+                }
+
+                Page<Attendance> attendancePage = attendanceRepository
+                                .findByUser_IdAndAttendanceDateBetweenAndCheckOutAtIsNotNull(
+                                                user.getId(),
+                                                startDate,
+                                                endDate,
+                                                pageable);
+
+                int targetPerHour = getTargetPerHour(user);
+
+                return attendancePage.map(attendance -> calculateDailyProductivity(
+                                user,
+                                attendance,
+                                targetPerHour));
+        }
+
+        public Page<ProductivitySummaryResponse> getSectionDailyProductivityPaginated(
+                        String viewerUsername,
+                        String sectionName,
+                        LocalDate startDate,
+                        LocalDate endDate,
+                        Pageable pageable) {
+
+                Section section = validateProductivitySection(sectionName);
+                validateSectionAccess(viewerUsername, section);
+
+                if (startDate == null || endDate == null) {
+                        throw new BadRequestException("Tanggal awal dan tanggal akhir wajib diisi.");
+                }
+
+                if (startDate.isAfter(endDate)) {
+                        throw new BadRequestException("Tanggal awal tidak boleh setelah tanggal akhir.");
+                }
+
+                Page<Attendance> attendancePage = attendanceRepository.findQcAttendancesByDateRange(
+                                Role.USER,
+                                section,
+                                startDate,
+                                endDate,
+                                pageable);
+
+                List<Attendance> attendances = attendancePage.getContent();
+
+                if (attendances.isEmpty()) {
+                        return new PageImpl<>(
+                                        List.of(),
+                                        pageable,
+                                        attendancePage.getTotalElements());
+                }
+
+                List<String> userIds = attendances.stream()
+                                .map(attendance -> attendance.getUser().getId())
+                                .distinct()
+                                .toList();
+
+                Instant rangeStart = startDate.atStartOfDay(ZONE).toInstant();
+                Instant rangeEnd = endDate.plusDays(1).atStartOfDay(ZONE).toInstant();
+
+                List<Inspection> allInspections = inspectionRepository
+                                .findBySubmittedBy_IdInAndCreatedAtBetween(
+                                                userIds,
+                                                rangeStart,
+                                                rangeEnd);
+
+                Map<String, List<Inspection>> inspectionMap = allInspections.stream()
+                                .collect(Collectors.groupingBy(
+                                                inspection -> inspection.getSubmittedBy().getId()
+                                                                + "_" + inspection.getCreatedAt()
+                                                                                .atZone(ZONE)
+                                                                                .toLocalDate()));
+
+                int targetPerHour = getSectionTargetPerHour(section);
+
+                List<ProductivitySummaryResponse> result = new ArrayList<>();
+
+                for (Attendance attendance : attendances) {
+
+                        User user = attendance.getUser();
+                        LocalDate date = attendance.getAttendanceDate();
+
+                        List<Inspection> inspections = inspectionMap.getOrDefault(
+                                        user.getId() + "_" + date,
+                                        List.of());
+
+                        result.add(calculateDailySummary(
+                                        user,
+                                        attendance,
+                                        inspections,
+                                        date,
+                                        targetPerHour));
+                }
+
+                return new PageImpl<>(
+                                result,
+                                pageable,
+                                attendancePage.getTotalElements());
         }
 
         private Section validateProductivitySection(String sectionName) {
+
                 if (sectionName == null || sectionName.isBlank()) {
                         throw new BadRequestException("Section wajib diisi.");
                 }
@@ -416,72 +600,84 @@ public class ProductivityService {
 
                 if (section != Section.SEWING
                                 && section != Section.FINISHING
-                                && section != Section.WASHING) {
+                                && section != Section.WASHING
+                                && section != Section.PACKING) {
+
                         throw new BadRequestException(
-                                        "Produktivitas hanya tersedia untuk section SEWING, FINISHING, dan WASHING.");
+                                        "Produktivitas hanya tersedia untuk section "
+                                                        + "SEWING, FINISHING, WASHING, dan PACKING.");
                 }
 
                 return section;
         }
 
-        private void validateSectionAccess(String username, Section requestedSection) {
-                User currentUser = userRepository.findByUsername(username)
-                                .orElseThrow(() -> new BadRequestException("User tidak ditemukan."));
+        private void validateSectionAccess(
+                        String username,
+                        Section requestedSection) {
 
-                String role = currentUser.getRole().name();
+                User currentUser = getUser(username);
 
-                if ("SUPER_ADMIN".equals(role)) {
+                if (currentUser.getRole() == Role.SUPER_ADMIN) {
                         return;
                 }
 
-                if ("ADMIN".equals(role)) {
+                if (currentUser.getRole() == Role.ADMIN) {
+
                         if (currentUser.getSection() != requestedSection) {
                                 throw new AccessDeniedException(
                                                 "Kamu hanya dapat melihat produktivitas section sendiri.");
                         }
+
                         return;
                 }
 
-                throw new AccessDeniedException(
-                                "Kamu tidak memiliki akses.");
+                throw new AccessDeniedException("Kamu tidak memiliki akses.");
         }
 
-        private User validateProductivityAccess(String viewerUsername, String targetUserId) {
+        private User validateProductivityAccess(
+                        String viewerUsername,
+                        String targetUserId) {
+
                 User viewer = getUser(viewerUsername);
 
-                if (viewer.getRole() == null || (!"ADMIN".equals(viewer.getRole().name())
-                                && !"SUPER_ADMIN".equals(viewer.getRole().name()))) {
-                        throw new AccessDeniedException("Anda tidak memiliki akses melihat produktivitas user lain.");
+                if (viewer.getRole() != Role.ADMIN
+                                && viewer.getRole() != Role.SUPER_ADMIN) {
+
+                        throw new AccessDeniedException(
+                                        "Anda tidak memiliki akses melihat produktivitas user lain.");
                 }
 
                 User targetUser = userRepository.findById(targetUserId)
-                                .orElseThrow(() -> new ResourceNotFoundException("User QC tidak ditemukan."));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "User QC tidak ditemukan."));
 
-                if (targetUser.getRole() == null || !"USER".equals(targetUser.getRole().name())) {
-                        throw new BadRequestException("Produktivitas hanya tersedia untuk user QC.");
+                if (targetUser.getRole() != Role.USER) {
+                        throw new BadRequestException(
+                                        "Produktivitas hanya tersedia untuk user QC.");
                 }
 
                 if (targetUser.getSection() == null) {
-                        throw new BadRequestException("User QC belum memiliki section.");
+                        throw new BadRequestException(
+                                        "User QC belum memiliki section.");
                 }
 
-                if ("SUPER_ADMIN".equals(viewer.getRole().name())) {
+                if (viewer.getRole() == Role.SUPER_ADMIN) {
                         return targetUser;
                 }
 
-                if ("ADMIN".equals(viewer.getRole().name())) {
+                if (viewer.getSection() == null
+                                || viewer.getSection() != targetUser.getSection()) {
 
-                        if (viewer.getSection() == null || viewer.getSection() != targetUser.getSection()) {
-                                throw new AccessDeniedException(
-                                                "Anda hanya dapat melihat produktivitas QC dari section Anda.");
-                        }
-
-                        return targetUser;
+                        throw new AccessDeniedException(
+                                        "Anda hanya dapat melihat produktivitas QC dari section Anda.");
                 }
-                throw new AccessDeniedException("Anda tidak memiliki akses melihat produktivitas user lain.");
+
+                return targetUser;
         }
 
-        private LiveProductivityResult getLiveProductivityResult(String username) {
+        private LiveProductivityResult getLiveProductivityResult(
+                        String username) {
+
                 User user = getUser(username);
 
                 if (user.getSection() == null) {
@@ -504,17 +700,51 @@ public class ProductivityService {
                 }
 
                 if (!now.isAfter(attendance.getCheckInAt())) {
-                        throw new BadRequestException("Waktu check-in belum dimulai.");
+                        throw new BadRequestException(
+                                        "Waktu check-in belum dimulai.");
                 }
 
                 int targetPerHour = getTargetPerHour(user);
+
+                List<Inspection> inspections = getDailyInspections(user, today);
+
+                if (isPacking(user)) {
+
+                        long elapsedMinutes = ChronoUnit.MINUTES.between(
+                                        attendance.getCheckInAt(),
+                                        now);
+
+                        int breakMinutes = calculateBreakMinutes(elapsedMinutes);
+
+                        int effectiveMinutes = (int) Math.max(
+                                        0,
+                                        elapsedMinutes - breakMinutes);
+
+                        int effectiveHours = effectiveMinutes / 60;
+
+                        double target = (double) targetPerHour * effectiveHours;
+
+                        int totalInspected = calculateDailyInspected(
+                                        attendance,
+                                        inspections,
+                                        now);
+
+                        ProductivitySummaryResponse summary = createProductivitySummary(
+                                        user,
+                                        today,
+                                        totalInspected,
+                                        effectiveMinutes,
+                                        target);
+
+                        return new LiveProductivityResult(
+                                        summary,
+                                        createPackingDailyResponse(totalInspected, target));
+                }
 
                 Instant completedUntil = now
                                 .atZone(ZONE)
                                 .truncatedTo(ChronoUnit.HOURS)
                                 .toInstant();
-
-                List<Inspection> inspections = getDailyInspections(user, today);
 
                 LiveCalculation calculation = calculateLiveHourlyProductivity(
                                 attendance,
@@ -523,44 +753,35 @@ public class ProductivityService {
                                 completedUntil,
                                 now);
 
-                double accumulatedTarget = calculation.totalTarget();
-
-                double accumulatedRate = calculateRate(
-                                calculation.totalInspected(),
-                                accumulatedTarget);
-
-                int remaining = Math.max(
-                                0,
-                                (int) Math.ceil(
-                                                accumulatedTarget - calculation.totalInspected()));
-
-                ProductivitySummaryResponse summary = new ProductivitySummaryResponse(
-                                user.getUsername(),
-                                user.getNama(),
-                                user.getSection().name(),
-                                today.toString(),
+                ProductivitySummaryResponse summary = createProductivitySummary(
+                                user,
+                                today,
                                 calculation.totalInspected(),
                                 calculation.effectiveMinutes(),
-                                round(accumulatedTarget),
-                                round(accumulatedRate),
-                                remaining);
+                                calculation.totalTarget());
 
                 return new LiveProductivityResult(
                                 summary,
                                 calculation.hourly());
         }
 
-        private LiveCalculation calculateLiveHourlyProductivity(Attendance attendance, List<Inspection> inspections,
-                        int targetPerHour, Instant completedUntil, Instant now) {
-                Map<Instant, Integer> inspectedByHour = groupInspectionsByHour(attendance, inspections, now);
+        private LiveCalculation calculateLiveHourlyProductivity(
+                        Attendance attendance,
+                        List<Inspection> inspections,
+                        int targetPerHour,
+                        Instant completedUntil,
+                        Instant now) {
+
+                Map<Instant, Integer> inspectedByHour = groupInspectionsByHour(
+                                attendance,
+                                inspections,
+                                now);
 
                 List<HourlyProductivityResponse> result = new ArrayList<>();
 
                 Instant checkIn = attendance.getCheckInAt();
 
-                long elapsedMinutes = ChronoUnit.MINUTES.between(
-                                checkIn,
-                                now);
+                long elapsedMinutes = ChronoUnit.MINUTES.between(checkIn, now);
 
                 int estimatedBreakMinutes = calculateBreakMinutes(elapsedMinutes);
 
@@ -581,9 +802,7 @@ public class ProductivityService {
                 while (!currentHour.plus(1, ChronoUnit.HOURS)
                                 .isAfter(completedUntil)) {
 
-                        Instant nextHour = currentHour.plus(
-                                        1,
-                                        ChronoUnit.HOURS);
+                        Instant nextHour = currentHour.plus(1, ChronoUnit.HOURS);
 
                         Instant effectiveStart = currentHour.isAfter(checkIn)
                                         ? currentHour
@@ -599,9 +818,7 @@ public class ProductivityService {
 
                         double hourlyTarget = 0;
 
-                        if (workingMinutes == 60
-                                        && remainingTargetHours > 0) {
-
+                        if (workingMinutes == 60 && remainingTargetHours > 0) {
                                 hourlyTarget = targetPerHour;
                                 remainingTargetHours--;
                         }
@@ -612,12 +829,8 @@ public class ProductivityService {
                                                 inspected,
                                                 hourlyTarget);
 
-                                String timeSlot = formatTimeSlot(
-                                                currentHour,
-                                                nextHour);
-
                                 result.add(new HourlyProductivityResponse(
-                                                timeSlot,
+                                                formatTimeSlot(currentHour, nextHour),
                                                 inspected,
                                                 round(hourlyTarget),
                                                 round(hourlyRate)));
@@ -636,9 +849,79 @@ public class ProductivityService {
                                 totalTarget);
         }
 
-        private List<HourlyProductivityResponse> calculateDailyHourlyProductivity(Attendance attendance,
-                        List<Inspection> inspections, int targetPerHour, int targetEffectiveMinutes) {
-                Map<Instant, Integer> inspectedByHour = groupInspectionsByHour(attendance, inspections);
+        private DailyProductivityResponse calculateDailyProductivity(
+                        User user,
+                        Attendance attendance,
+                        int targetPerHour) {
+
+                validateAttendance(attendance);
+
+                if (attendance.getCheckOutAt() == null) {
+                        throw new BadRequestException(
+                                        "Attendance belum melakukan check-out.");
+                }
+
+                LocalDate date = attendance.getAttendanceDate();
+
+                int effectiveMinutes = attendance.getEffectiveMinutes();
+                int effectiveHours = effectiveMinutes / 60;
+
+                int dailyTarget = targetPerHour * effectiveHours;
+
+                List<Inspection> inspections = getDailyInspections(user, date);
+
+                int totalInspected = calculateDailyInspected(
+                                attendance,
+                                inspections,
+                                attendance.getCheckOutAt());
+
+                double productivityRate = calculateRate(
+                                totalInspected,
+                                dailyTarget);
+
+                int remainingQuantity = Math.max(
+                                0,
+                                dailyTarget - totalInspected);
+
+                ProductivitySummaryResponse summary = new ProductivitySummaryResponse(
+                                user.getUsername(),
+                                user.getNama(),
+                                user.getSection().name(),
+                                date.toString(),
+                                totalInspected,
+                                effectiveMinutes,
+                                (double) dailyTarget,
+                                productivityRate,
+                                remainingQuantity);
+
+                List<HourlyProductivityResponse> productivityDetails;
+
+                if (isPacking(user)) {
+                        productivityDetails = createPackingDailyResponse(
+                                        totalInspected,
+                                        dailyTarget);
+                } else {
+                        productivityDetails = calculateDailyHourlyProductivity(
+                                        attendance,
+                                        inspections,
+                                        targetPerHour,
+                                        effectiveHours * 60);
+                }
+
+                return new DailyProductivityResponse(
+                                summary,
+                                productivityDetails);
+        }
+
+        private List<HourlyProductivityResponse> calculateDailyHourlyProductivity(
+                        Attendance attendance,
+                        List<Inspection> inspections,
+                        int targetPerHour,
+                        int targetEffectiveMinutes) {
+
+                Map<Instant, Integer> inspectedByHour = groupInspectionsByHour(
+                                attendance,
+                                inspections);
 
                 List<HourlyProductivityResponse> result = new ArrayList<>();
 
@@ -666,9 +949,7 @@ public class ProductivityService {
 
                         long workingMinutes = Math.max(
                                         0,
-                                        ChronoUnit.MINUTES.between(
-                                                        overlapStart,
-                                                        overlapEnd));
+                                        ChronoUnit.MINUTES.between(overlapStart, overlapEnd));
 
                         int inspected = inspectedByHour.getOrDefault(
                                         currentHour,
@@ -685,16 +966,10 @@ public class ProductivityService {
 
                         if (workingMinutes > 0) {
 
-                                double rate = calculateRate(
-                                                inspected,
-                                                hourlyTarget);
-
-                                String timeSlot = formatTimeSlot(
-                                                currentHour,
-                                                nextHour);
+                                double rate = calculateRate(inspected, hourlyTarget);
 
                                 result.add(new HourlyProductivityResponse(
-                                                timeSlot,
+                                                formatTimeSlot(currentHour, nextHour),
                                                 inspected,
                                                 round(hourlyTarget),
                                                 round(rate)));
@@ -706,42 +981,431 @@ public class ProductivityService {
                 return result;
         }
 
+        private ProductivitySummaryResponse calculateLiveSummary(
+                        User user,
+                        Attendance attendance,
+                        List<Inspection> inspections,
+                        int targetPerHour,
+                        LocalDate today,
+                        Instant now) {
+
+                if (isPacking(user)) {
+
+                        long elapsedMinutes = ChronoUnit.MINUTES.between(
+                                        attendance.getCheckInAt(),
+                                        now);
+
+                        int breakMinutes = calculateBreakMinutes(elapsedMinutes);
+
+                        int effectiveMinutes = (int) Math.max(
+                                        0,
+                                        elapsedMinutes - breakMinutes);
+
+                        int effectiveHours = effectiveMinutes / 60;
+
+                        double target = (double) targetPerHour * effectiveHours;
+
+                        int inspected = calculateDailyInspected(
+                                        attendance,
+                                        inspections,
+                                        now);
+
+                        return createProductivitySummary(
+                                        user,
+                                        today,
+                                        inspected,
+                                        effectiveMinutes,
+                                        target);
+                }
+
+                Instant completedUntil = now
+                                .atZone(ZONE)
+                                .truncatedTo(ChronoUnit.HOURS)
+                                .toInstant();
+
+                LiveCalculation calculation = calculateLiveHourlyProductivity(
+                                attendance,
+                                inspections,
+                                targetPerHour,
+                                completedUntil,
+                                now);
+
+                return createProductivitySummary(
+                                user,
+                                today,
+                                calculation.totalInspected(),
+                                calculation.effectiveMinutes(),
+                                calculation.totalTarget());
+        }
+
+        private ProductivitySummaryResponse calculateDailySummary(
+                        User user,
+                        Attendance attendance,
+                        List<Inspection> inspections,
+                        LocalDate date,
+                        int targetPerHour) {
+
+                int effectiveMinutes = attendance.getEffectiveMinutes() != null
+                                ? attendance.getEffectiveMinutes()
+                                : 0;
+
+                int effectiveHours = effectiveMinutes / 60;
+
+                double target = (double) targetPerHour * effectiveHours;
+
+                int inspected = calculateDailyInspected(
+                                attendance,
+                                inspections,
+                                attendance.getCheckOutAt());
+
+                return createProductivitySummary(
+                                user,
+                                date,
+                                inspected,
+                                effectiveMinutes,
+                                target);
+        }
+
+        private ProductivitySummaryResponse createProductivitySummary(
+                        User user,
+                        LocalDate date,
+                        int inspected,
+                        int effectiveMinutes,
+                        double target) {
+
+                double rate = calculateRate(inspected, target);
+
+                int remaining = Math.max(
+                                0,
+                                (int) Math.ceil(target - inspected));
+
+                return new ProductivitySummaryResponse(
+                                user.getUsername(),
+                                user.getNama(),
+                                user.getSection().name(),
+                                date.toString(),
+                                inspected,
+                                effectiveMinutes,
+                                round(target),
+                                round(rate),
+                                remaining);
+        }
+
+        private boolean isPacking(User user) {
+                return user.getSection() == Section.PACKING;
+        }
+
+        private int calculateDailyInspected(
+                        Attendance attendance,
+                        List<Inspection> inspections,
+                        Instant cutoff) {
+
+                return inspections.stream()
+                                .filter(i -> i.getCreatedAt() != null)
+                                .filter(i -> !i.getCreatedAt().isBefore(
+                                                attendance.getCheckInAt()))
+                                .filter(i -> !i.getCreatedAt().isAfter(cutoff))
+                                .mapToInt(i -> i.getInspectQuantity() != null
+                                                ? i.getInspectQuantity()
+                                                : 0)
+                                .sum();
+        }
+
+        private List<HourlyProductivityResponse> createPackingDailyResponse(
+                        int inspected,
+                        double target) {
+
+                return List.of(
+                                new HourlyProductivityResponse(
+                                                "Harian",
+                                                inspected,
+                                                round(target),
+                                                round(calculateRate(inspected, target))));
+        }
+
+        public SectionProductivityPeriodSummaryResponse getSectionPeriodSummary(
+                        String viewerUsername,
+                        String sectionName,
+                        LocalDate startDate,
+                        LocalDate endDate) {
+
+                SectionDailyRangeResult result = calculateSectionDailyRange(
+                                viewerUsername,
+                                sectionName,
+                                startDate,
+                                endDate);
+
+                List<SectionProductivitySummaryResponse> dailySummaries = result.dailySummary();
+
+                long totalInspected = dailySummaries.stream()
+                                .mapToLong(
+                                                SectionProductivitySummaryResponse::totalInspectedQuantity)
+                                .sum();
+
+                long totalTarget = dailySummaries.stream()
+                                .mapToLong(
+                                                SectionProductivitySummaryResponse::totalTargetQuantity)
+                                .sum();
+
+                int completedOperatorDays = dailySummaries.stream()
+                                .mapToInt(
+                                                SectionProductivitySummaryResponse::completedOperators)
+                                .sum();
+
+                double productivityRate = calculateRate(
+                                totalInspected,
+                                totalTarget);
+
+                long remainingQuantity = Math.max(
+                                0,
+                                totalTarget - totalInspected);
+
+                String resultSection = dailySummaries.isEmpty()
+                                ? sectionName.trim().toUpperCase(Locale.ROOT)
+                                : dailySummaries.get(0).section();
+
+                return new SectionProductivityPeriodSummaryResponse(
+                                resultSection,
+                                startDate,
+                                endDate,
+                                result.totalOperators(),
+                                completedOperatorDays,
+                                totalInspected,
+                                totalTarget,
+                                round(productivityRate),
+                                remainingQuantity);
+        }
+
         private int calculateBreakMinutes(long workingMinutes) {
+
                 if (workingMinutes >= 600) {
                         return 60;
                 }
 
-                // if (workingMinutes >= 510) {
-                // return 30;
-                // }
-
-                return 0;
+                return 30;
         }
 
-        private Map<Instant, Integer> groupInspectionsByHour(Attendance attendance, List<Inspection> inspections,
+        private SectionDailyRangeResult calculateSectionDailyRange(
+                        String viewerUsername,
+                        String sectionName,
+                        LocalDate startDate,
+                        LocalDate endDate) {
+
+                Section section = validateProductivitySection(sectionName);
+
+                validateSectionAccess(viewerUsername, section);
+                validateDateRange(startDate, endDate);
+
+                List<User> users = getSectionQcUsers(section);
+
+                int totalOperators = users.size();
+
+                List<String> userIds = users.stream()
+                                .map(User::getId)
+                                .toList();
+
+                Map<String, List<ProductivitySummaryResponse>> dailyProductivity = new TreeMap<>();
+
+                List<SectionProductivitySummaryResponse> dailySummary = new ArrayList<>();
+
+                for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
+
+                        dailyProductivity.put(date.toString(), new ArrayList<>());
+                }
+
+                if (users.isEmpty()) {
+
+                        for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
+
+                                dailySummary.add(
+                                                new SectionProductivitySummaryResponse(
+                                                                section.name(),
+                                                                date.toString(),
+                                                                0, 0, 0, 0, 0, 0, 0));
+                        }
+
+                        return new SectionDailyRangeResult(
+                                        dailyProductivity,
+                                        dailySummary,
+                                        0);
+                }
+
+                List<Attendance> attendances = attendanceRepository.findByUser_IdInAndAttendanceDateBetween(
+                                userIds,
+                                startDate,
+                                endDate);
+
+                Map<UserDateKey, Attendance> attendanceMap = new HashMap<>();
+
+                for (Attendance attendance : attendances) {
+
+                        UserDateKey key = new UserDateKey(
+                                        attendance.getUser().getId(),
+                                        attendance.getAttendanceDate());
+
+                        attendanceMap.put(key, attendance);
+                }
+
+                Instant start = startDate
+                                .atStartOfDay(ZONE)
+                                .toInstant();
+
+                Instant end = endDate
+                                .plusDays(1)
+                                .atStartOfDay(ZONE)
+                                .toInstant();
+
+                List<Inspection> inspections = inspectionRepository.findBySubmittedBy_IdInAndCreatedAtBetween(
+                                userIds,
+                                start,
+                                end);
+
+                Map<UserDateKey, List<Inspection>> inspectionMap = new HashMap<>();
+
+                for (Inspection inspection : inspections) {
+
+                        if (inspection.getCreatedAt() == null
+                                        || inspection.getSubmittedBy() == null) {
+                                continue;
+                        }
+
+                        LocalDate inspectionDate = inspection.getCreatedAt()
+                                        .atZone(ZONE)
+                                        .toLocalDate();
+
+                        UserDateKey key = new UserDateKey(
+                                        inspection.getSubmittedBy().getId(),
+                                        inspectionDate);
+
+                        inspectionMap.computeIfAbsent(
+                                        key,
+                                        k -> new ArrayList<>()).add(inspection);
+                }
+
+                int targetPerHour = getSectionTargetPerHour(section);
+
+                for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
+
+                        int completedOperators = 0;
+                        int totalInspected = 0;
+                        double totalTarget = 0;
+
+                        List<ProductivitySummaryResponse> operatorResults = dailyProductivity.get(date.toString());
+
+                        for (User user : users) {
+
+                                UserDateKey key = new UserDateKey(user.getId(), date);
+
+                                Attendance attendance = attendanceMap.get(key);
+
+                                if (!hasCompletedAttendance(attendance)) {
+                                        continue;
+                                }
+
+                                List<Inspection> userInspections = inspectionMap.getOrDefault(key, List.of());
+
+                                ProductivitySummaryResponse operatorSummary = calculateDailySummary(
+                                                user,
+                                                attendance,
+                                                userInspections,
+                                                date,
+                                                targetPerHour);
+
+                                operatorResults.add(operatorSummary);
+
+                                totalInspected += valueOrZero(
+                                                operatorSummary.inspectedQuantity());
+
+                                totalTarget += valueOrZero(
+                                                operatorSummary.targetQuantity());
+
+                                completedOperators++;
+                        }
+
+                        double sectionRate = calculateRate(
+                                        totalInspected,
+                                        totalTarget);
+
+                        int remainingQuantity = Math.max(
+                                        0,
+                                        (int) Math.ceil(totalTarget - totalInspected));
+
+                        dailySummary.add(
+                                        new SectionProductivitySummaryResponse(
+                                                        section.name(),
+                                                        date.toString(),
+                                                        completedOperators,
+                                                        0,
+                                                        completedOperators,
+                                                        totalInspected,
+                                                        (int) Math.round(totalTarget),
+                                                        round(sectionRate),
+                                                        remainingQuantity));
+                }
+
+                return new SectionDailyRangeResult(
+                                dailyProductivity,
+                                dailySummary,
+                                totalOperators);
+        }
+
+        public Map<String, List<ProductivitySummaryResponse>> getSectionDailyProductivityRange(
+                        String viewerUsername,
+                        String sectionName,
+                        LocalDate startDate,
+                        LocalDate endDate) {
+
+                return calculateSectionDailyRange(
+                                viewerUsername,
+                                sectionName,
+                                startDate,
+                                endDate).dailyProductivity();
+        }
+
+        public List<SectionProductivitySummaryResponse> getSectionDailySummaryRange(
+                        String viewerUsername,
+                        String sectionName,
+                        LocalDate startDate,
+                        LocalDate endDate) {
+
+                return calculateSectionDailyRange(
+                                viewerUsername,
+                                sectionName,
+                                startDate,
+                                endDate).dailySummary();
+        }
+
+        private Map<Instant, Integer> groupInspectionsByHour(
+                        Attendance attendance,
+                        List<Inspection> inspections,
                         Instant now) {
+
                 Map<Instant, Integer> inspectedByHour = new TreeMap<>();
 
                 for (Inspection inspection : inspections) {
 
                         Instant createdAt = inspection.getCreatedAt();
 
-                        if (createdAt == null || createdAt.isBefore(attendance.getCheckInAt())
+                        if (createdAt == null
+                                        || createdAt.isBefore(attendance.getCheckInAt())
                                         || createdAt.isAfter(now)) {
                                 continue;
                         }
 
-                        if (attendance.getCheckOutAt() != null && createdAt.isAfter(attendance.getCheckOutAt())) {
+                        if (attendance.getCheckOutAt() != null
+                                        && createdAt.isAfter(attendance.getCheckOutAt())) {
                                 continue;
                         }
 
                         InspectionSlot slot = parseInspectionSlot(inspection);
 
-                        if (slot == null || !slot.end().isAfter(attendance.getCheckInAt())) {
+                        if (slot == null
+                                        || !slot.end().isAfter(attendance.getCheckInAt())) {
                                 continue;
                         }
 
-                        if (attendance.getCheckOutAt() != null && slot.start().isAfter(attendance.getCheckOutAt())) {
+                        if (attendance.getCheckOutAt() != null
+                                        && slot.start().isAfter(attendance.getCheckOutAt())) {
                                 continue;
                         }
 
@@ -758,7 +1422,10 @@ public class ProductivityService {
                 return inspectedByHour;
         }
 
-        private Map<Instant, Integer> groupInspectionsByHour(Attendance attendance, List<Inspection> inspections) {
+        private Map<Instant, Integer> groupInspectionsByHour(
+                        Attendance attendance,
+                        List<Inspection> inspections) {
+
                 Instant cutoff = attendance.getCheckOutAt() != null
                                 ? attendance.getCheckOutAt()
                                 : Instant.now();
@@ -770,13 +1437,17 @@ public class ProductivityService {
         }
 
         private InspectionSlot parseInspectionSlot(Inspection inspection) {
+
                 String timeSlot = inspection.getInspectionTimeSlot();
 
-                if (timeSlot == null || timeSlot.isBlank() || inspection.getCreatedAt() == null) {
+                if (timeSlot == null
+                                || timeSlot.isBlank()
+                                || inspection.getCreatedAt() == null) {
                         return null;
                 }
 
                 try {
+
                         String[] parts = timeSlot.split("\\s*-\\s*");
 
                         if (parts.length != 2) {
@@ -814,12 +1485,17 @@ public class ProductivityService {
         }
 
         private String formatTimeSlot(Instant start, Instant end) {
-                return start.atZone(ZONE).format(HOUR_FORMATTER) + "-" + end.atZone(ZONE).format(HOUR_FORMATTER);
+
+                return start.atZone(ZONE).format(HOUR_FORMATTER)
+                                + "-"
+                                + end.atZone(ZONE).format(HOUR_FORMATTER);
         }
 
         private User getUser(String username) {
+
                 return userRepository.findByUsername(username)
-                                .orElseThrow(() -> new ResourceNotFoundException("User tidak ditemukan."));
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "User tidak ditemukan."));
         }
 
         private int getTargetPerHour(User user) {
@@ -831,7 +1507,19 @@ public class ProductivityService {
                 return targetConfig.getTargetPerHour();
         }
 
-        private List<Inspection> getDailyInspections(User user, LocalDate date) {
+        private int getSectionTargetPerHour(Section section) {
+
+                SectionProductivityTarget targetConfig = targetRepository.findBySectionAndActiveTrue(section)
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "Target produktivitas section belum dikonfigurasi."));
+
+                return targetConfig.getTargetPerHour();
+        }
+
+        private List<Inspection> getDailyInspections(
+                        User user,
+                        LocalDate date) {
+
                 Instant startOfDay = date
                                 .atStartOfDay(ZONE)
                                 .toInstant();
@@ -841,50 +1529,171 @@ public class ProductivityService {
                                 .atStartOfDay(ZONE)
                                 .toInstant();
 
-                return inspectionRepository.findBySubmittedBy_IdAndCreatedAtBetween(
-                                user.getId(),
-                                startOfDay,
-                                endOfDay);
+                return inspectionRepository
+                                .findBySubmittedBy_IdAndCreatedAtBetween(
+                                                user.getId(),
+                                                startOfDay,
+                                                endOfDay);
         }
 
         private void validateAttendance(Attendance attendance) {
+
                 if (attendance.getCheckInAt() == null) {
-                        throw new BadRequestException("Data check-in tidak ditemukan.");
+                        throw new BadRequestException(
+                                        "Data check-in tidak ditemukan.");
                 }
 
                 if (attendance.getCheckOutAt() != null
-                                && !attendance.getCheckOutAt().isAfter(attendance.getCheckInAt())) {
+                                && !attendance.getCheckOutAt().isAfter(
+                                                attendance.getCheckInAt())) {
 
-                        throw new BadRequestException("Waktu check-out tidak valid.");
+                        throw new BadRequestException(
+                                        "Waktu check-out tidak valid.");
                 }
         }
 
-        private long calculateOverlapMinutes(Instant start, Instant end, Instant breakStart, Instant breakEnd) {
-                if (breakStart == null || breakEnd == null) {
-                        return 0;
+        private boolean hasCompletedAttendance(Attendance attendance) {
+
+                return attendance != null
+                                && attendance.getCheckInAt() != null
+                                && attendance.getCheckOutAt() != null
+                                && attendance.getCheckOutAt().isAfter(
+                                                attendance.getCheckInAt());
+        }
+
+        private boolean hasActiveAttendance(
+                        Attendance attendance,
+                        Instant now) {
+
+                return attendance != null
+                                && attendance.getCheckInAt() != null
+                                && attendance.getCheckOutAt() == null
+                                && attendance.getCheckInAt().isBefore(now);
+        }
+
+        private List<User> getSectionQcUsers(Section section) {
+
+                return userRepository.findBySection(section)
+                                .stream()
+                                .filter(user -> user.getRole() == Role.USER)
+                                .sorted(Comparator.comparing(
+                                                User::getNama,
+                                                Comparator.nullsLast(
+                                                                String.CASE_INSENSITIVE_ORDER)))
+                                .toList();
+        }
+
+        private Map<String, Attendance> getAttendanceMap(
+                        List<User> users,
+                        LocalDate date) {
+
+                List<String> userIds = users.stream()
+                                .map(User::getId)
+                                .toList();
+
+                if (userIds.isEmpty()) {
+                        return Map.of();
                 }
 
-                Instant overlapStart = start.isAfter(breakStart)
-                                ? start
-                                : breakStart;
+                List<Attendance> attendances = attendanceRepository.findByUser_IdInAndAttendanceDateBetween(
+                                userIds,
+                                date,
+                                date);
 
-                Instant overlapEnd = end.isBefore(breakEnd)
-                                ? end
-                                : breakEnd;
+                Map<String, Attendance> result = new HashMap<>();
 
-                if (!overlapEnd.isAfter(overlapStart)) {
-                        return 0;
+                for (Attendance attendance : attendances) {
+                        result.put(
+                                        attendance.getUser().getId(),
+                                        attendance);
                 }
 
-                return ChronoUnit.MINUTES.between(
-                                overlapStart,
-                                overlapEnd);
+                return result;
+        }
+
+        private Map<String, List<Inspection>> getInspectionMap(
+                        List<User> users,
+                        LocalDate date) {
+
+                List<String> userIds = users.stream()
+                                .map(User::getId)
+                                .toList();
+
+                if (userIds.isEmpty()) {
+                        return Map.of();
+                }
+
+                Instant start = date
+                                .atStartOfDay(ZONE)
+                                .toInstant();
+
+                Instant end = date
+                                .plusDays(1)
+                                .atStartOfDay(ZONE)
+                                .toInstant();
+
+                List<Inspection> inspections = inspectionRepository.findBySubmittedBy_IdInAndCreatedAtBetween(
+                                userIds,
+                                start,
+                                end);
+
+                Map<String, List<Inspection>> result = new HashMap<>();
+
+                for (Inspection inspection : inspections) {
+
+                        if (inspection.getSubmittedBy() == null) {
+                                continue;
+                        }
+
+                        String userId = inspection.getSubmittedBy().getId();
+
+                        result.computeIfAbsent(
+                                        userId,
+                                        key -> new ArrayList<>()).add(inspection);
+                }
+
+                return result;
+        }
+
+        private Pageable sortUsersByName(Pageable pageable) {
+
+                return PageRequest.of(
+                                pageable.getPageNumber(),
+                                Math.min(pageable.getPageSize(), 100),
+                                Sort.by(
+                                                Sort.Order.asc("nama").ignoreCase(),
+                                                Sort.Order.asc("id")));
+        }
+
+        private void validateDateRange(
+                        LocalDate startDate,
+                        LocalDate endDate) {
+
+                if (startDate == null || endDate == null) {
+                        throw new BadRequestException(
+                                        "Start date dan end date wajib diisi.");
+                }
+
+                if (startDate.isAfter(endDate)) {
+                        throw new BadRequestException(
+                                        "Start date tidak boleh melebihi end date.");
+                }
+        }
+
+        private int valueOrZero(Integer value) {
+                return value != null ? value : 0;
+        }
+
+        private double valueOrZero(Double value) {
+                return value != null ? value : 0.0;
         }
 
         private double calculateRate(double inspected, double target) {
+
                 if (target <= 0) {
                         return 0;
                 }
+
                 return inspected / target * 100.0;
         }
 
@@ -895,7 +1704,6 @@ public class ProductivityService {
         private record InspectionSlot(
                         Instant start,
                         Instant end) {
-
         }
 
         private record LiveCalculation(
@@ -908,5 +1716,16 @@ public class ProductivityService {
         private record LiveProductivityResult(
                         ProductivitySummaryResponse summary,
                         List<HourlyProductivityResponse> hourly) {
+        }
+
+        private record UserDateKey(
+                        String userId,
+                        LocalDate date) {
+        }
+
+        private record SectionDailyRangeResult(
+                        Map<String, List<ProductivitySummaryResponse>> dailyProductivity,
+                        List<SectionProductivitySummaryResponse> dailySummary,
+                        int totalOperators) {
         }
 }

@@ -49,17 +49,74 @@ public class AttendanceManagementService {
         private final UserRepository userRepository;
 
         @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAllAttendancesPaginated(String username, Pageable pageable) {
+        public Page<AttendanceResponse> getAttendancesPaginated(
+                        String username,
+                        LocalDate date,
+                        String userId,
+                        Section section,
+                        String lineId,
+                        Pageable pageable) {
+
                 User actor = getAuthorizedUser(username);
-                Section section = actor.getRole() == Role.SUPER_ADMIN
-                                ? null
+
+                validateRequestedSection(actor, section);
+
+                Section effectiveSection = actor.getRole() == Role.SUPER_ADMIN
+                                ? section
                                 : actor.getSection();
+
+                if (userId != null && !userId.isBlank()) {
+
+                        User qc = userRepository.findById(userId)
+                                        .orElseThrow(() -> new ResourceNotFoundException(
+                                                        "User QC tidak ditemukan"));
+
+                        validateQcAccess(qc, actor);
+
+                        if (section != null && !Objects.equals(qc.getSection(), section)) {
+                                throw new BadRequestException(
+                                                "User QC tidak berada pada section yang dipilih");
+                        }
+
+                        userId = qc.getId();
+
+                } else {
+                        userId = null;
+                }
+                if (lineId != null && lineId.isBlank()) {
+                        throw new BadRequestException("Line ID tidak boleh kosong");
+                }
+
+                if (lineId != null) {
+                        lineId = lineId.trim();
+                }
                 return toResponsePage(
-                                attendanceRepository.findQcAttendances(
+                                attendanceRepository.findFilteredAttendances(
                                                 Role.USER,
-                                                section,
+                                                effectiveSection != null,
+                                                effectiveSection,
+                                                date != null,
+                                                date,
+                                                userId != null,
+                                                userId,
+                                                lineId != null,
+                                                lineId,
                                                 pageable));
         }
+
+        // @Transactional(readOnly = true)
+        // public Page<AttendanceResponse> getAllAttendancesPaginated(String username,
+        // Pageable pageable) {
+        // User actor = getAuthorizedUser(username);
+        // Section section = actor.getRole() == Role.SUPER_ADMIN
+        // ? null
+        // : actor.getSection();
+        // return toResponsePage(
+        // attendanceRepository.findQcAttendances(
+        // Role.USER,
+        // section,
+        // pageable));
+        // }
 
         @Transactional(readOnly = true)
         public Page<AttendanceResponse> getAttendancesPaginated(
@@ -85,65 +142,65 @@ public class AttendanceManagementService {
                                                 pageable));
         }
 
-        @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAttendancesByUserIdPaginated(
-                        String username,
-                        String userId,
-                        Pageable pageable) {
+        // @Transactional(readOnly = true)
+        // public Page<AttendanceResponse> getAttendancesByUserIdPaginated(
+        // String username,
+        // String userId,
+        // Pageable pageable) {
 
-                User actor = getAuthorizedUser(username);
+        // User actor = getAuthorizedUser(username);
 
-                User qc = userRepository.findById(userId)
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "User QC tidak ditemukan"));
+        // User qc = userRepository.findById(userId)
+        // .orElseThrow(() -> new ResourceNotFoundException(
+        // "User QC tidak ditemukan"));
 
-                validateQcAccess(qc, actor);
+        // validateQcAccess(qc, actor);
 
-                return toResponsePage(
-                                attendanceRepository.findAttendancesByUserId(
-                                                userId,
-                                                pageable));
-        }
+        // return toResponsePage(
+        // attendanceRepository.findAttendancesByUserId(
+        // userId,
+        // pageable));
+        // }
 
-        @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAttendancesBySectionPaginated(
-                        String username,
-                        Section section,
-                        Pageable pageable) {
+        // @Transactional(readOnly = true)
+        // public Page<AttendanceResponse> getAttendancesBySectionPaginated(
+        // String username,
+        // Section section,
+        // Pageable pageable) {
 
-                User actor = getAuthorizedUser(username);
+        // User actor = getAuthorizedUser(username);
 
-                validateRequestedSection(actor, section);
+        // validateRequestedSection(actor, section);
 
-                return toResponsePage(
-                                attendanceRepository.findQcAttendancesBySection(
-                                                Role.USER,
-                                                section,
-                                                pageable));
-        }
+        // return toResponsePage(
+        // attendanceRepository.findQcAttendancesBySection(
+        // Role.USER,
+        // section,
+        // pageable));
+        // }
 
-        @Transactional(readOnly = true)
-        public Page<AttendanceResponse> getAttendancesBySectionAndLinePaginated(
-                        String username,
-                        Section section,
-                        String lineId,
-                        Pageable pageable) {
+        // @Transactional(readOnly = true)
+        // public Page<AttendanceResponse> getAttendancesBySectionAndLinePaginated(
+        // String username,
+        // Section section,
+        // String lineId,
+        // Pageable pageable) {
 
-                User actor = getAuthorizedUser(username);
+        // User actor = getAuthorizedUser(username);
 
-                validateRequestedSection(actor, section);
+        // validateRequestedSection(actor, section);
 
-                if (lineId == null || lineId.isBlank()) {
-                        throw new BadRequestException("Line ID wajib diisi");
-                }
+        // if (lineId == null || lineId.isBlank()) {
+        // throw new BadRequestException("Line ID wajib diisi");
+        // }
 
-                return toResponsePage(
-                                attendanceRepository.findQcAttendancesBySectionAndLine(
-                                                Role.USER,
-                                                section,
-                                                lineId,
-                                                pageable));
-        }
+        // return toResponsePage(
+        // attendanceRepository.findQcAttendancesBySectionAndLine(
+        // Role.USER,
+        // section,
+        // lineId,
+        // pageable));
+        // }
 
         @Transactional(readOnly = true)
         public List<AttendanceResponse> getAllAttendances(String username) {

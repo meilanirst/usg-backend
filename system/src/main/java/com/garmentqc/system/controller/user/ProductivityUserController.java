@@ -4,6 +4,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -15,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.garmentqc.system.dto.DailyProductivityResponse;
 import com.garmentqc.system.dto.HourlyProductivityResponse;
 import com.garmentqc.system.dto.ProductivitySummaryResponse;
+import com.garmentqc.system.model.User;
 import com.garmentqc.system.service.ProductivityService;
 
 import lombok.RequiredArgsConstructor;
@@ -47,5 +52,31 @@ public class ProductivityUserController {
     @GetMapping("/live/hourly")
     public List<HourlyProductivityResponse> getLiveHourly(Authentication authentication) {
         return productivityService.getLiveHourlyProductivity(authentication.getName());
+    }
+
+    @GetMapping("/productivity/me/range")
+    @PreAuthorize("hasRole('USER')")
+    public Page<DailyProductivityResponse> getMyProductivityRange(
+            Authentication authentication,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "DESC") String sortDirection) {
+
+        User user = (User) authentication.getPrincipal();
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(
+                        Sort.Direction.fromString(sortDirection),
+                        "attendanceDate"));
+
+        return productivityService.getDailyProductivityRangePaginated(
+                authentication.getName(),
+                startDate,
+                endDate,
+                pageable);
     }
 }

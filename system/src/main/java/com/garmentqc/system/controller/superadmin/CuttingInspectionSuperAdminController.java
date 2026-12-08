@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -83,19 +84,36 @@ public class CuttingInspectionSuperAdminController {
         return ResponseEntity.ok(cuttingInspectionService.searchDefectTypes(processCheck, search, currentUser));
     }
 
-    @GetMapping("/paginated")
+ @GetMapping("/paginated")
     public ResponseEntity<Page<CuttingInspectionResponse>> getAllPaginated(
-            @AuthenticationPrincipal User currentUser,
+            @RequestParam(required = false) String buyer,
+            @RequestParam(required = false) String style,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "DESC") String sortDirection,
+            @AuthenticationPrincipal User currentUser) {
+
+        Sort.Direction direction;
+
+        try {
+            direction = Sort.Direction.fromString(sortDirection);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "Sort direction harus ASC atau DESC");
+        }
 
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
-                Math.min(Math.max(size, 1), 100));
+                Math.min(Math.max(size, 1), 100),
+                Sort.by(direction, "createdAt")
+                        .and(Sort.by(direction, "id")));
 
         return ResponseEntity.ok(
                 cuttingInspectionService.getAllPaginated(
-                        currentUser, pageable));
+                        currentUser,
+                        buyer,
+                        style,
+                        pageable));
     }
 
 }

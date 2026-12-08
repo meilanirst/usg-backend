@@ -84,11 +84,14 @@ public class InlineInspectionExcelService {
             block(sheet, row, row, 0, LAST_COL, "IN-LINE QA INSPECTION REPORT", s.title);
             sheet.getRow(row).setHeightInPoints(26);
             row++;
-            String purpose = value(data.purpose());
 
             infoRow(sheet, row++, "DATE", value(data.inspectionDate()), s.normal,
                     "BUYER", value(data.buyerName()), s.normal, s);
-            infoRow(sheet, row++, "PURPOSE", purpose.isEmpty() ? "INLINE SEWING" : purpose, s.boldLeft,
+            String purpose = data.purpose() == null
+                    ? "INLINE SEWING"
+                    : data.purpose().getLabel();
+
+            infoRow(sheet, row++, "PURPOSE", purpose, s.boldLeft,
                     "STYLE", value(data.styleCode()), s.normal, s);
             infoRow(sheet, row++, "LINE", value(data.lineName()), s.normal,
                     "COLOR", value(data.colorName()), s.normal, s);

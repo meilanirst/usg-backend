@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 
 import com.garmentqc.system.dto.CreateUserRequest;
 import com.garmentqc.system.dto.CreateUserResponse;
+import com.garmentqc.system.enums.Section;
 import com.garmentqc.system.service.UserService;
 
 import jakarta.validation.Valid;
@@ -81,13 +82,20 @@ public class UserManagementAdminController {
     }
 
     @GetMapping("/paginated")
-    public ResponseEntity<Page<CreateUserResponse>> getAllUsersPaginated(Authentication authentication, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "10") int size) {
+    public ResponseEntity<Page<CreateUserResponse>> getAllUsersPaginated(
+            Authentication authentication,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) Section section,
+            @RequestParam(required = false) String lineId) {
+
         validateAdmin(authentication);
+
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), 100));
 
-        return ResponseEntity.ok(userService.getAllUsersPaginated(pageable));
+        return ResponseEntity.ok(
+                userService.getAllUsersPaginated(section, lineId, pageable));
     }
-
 }
