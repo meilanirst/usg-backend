@@ -48,7 +48,7 @@ public class SecurityConfig {
                 CorsConfiguration configuration = new CorsConfiguration();
 
                 configuration.setAllowedOrigins(List.of(
-                                "https://nama-project-kamu.vercel.app"));
+                                "https://sigma-qc-dress2.vercel.app"));
 
                 configuration.setAllowedMethods(List.of(
                                 "GET", "POST", "PUT", "PATCH",
