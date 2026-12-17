@@ -768,7 +768,7 @@ public class WashingPeriodReportExcelService {
         }
 
         private static boolean isSewingCategory(DefectCategory category) {
-            return category == DefectCategory.DEFECT_BACK_TO_LINE
+            return category == DefectCategory.DEFECT_SEWING
                     || category == DefectCategory.DEFECT_TRIMMING
                     || category == DefectCategory.DEFECT_STAIN
                     || category == DefectCategory.DEFECT_FABRIC

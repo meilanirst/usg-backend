@@ -108,25 +108,21 @@ public class FinalInspectionService {
                 validateFinalSection(currentUser);
 
                 List<DefectType> defects = new ArrayList<>();
+                String normalizedKeyword = normalizeKeyword(keyword);
 
-                if (keyword == null || keyword.isBlank()) {
-                        defects.addAll(
-                                        defectTypeRepository
-                                                        .findBySectionAndActiveTrueOrderByNameAsc(Section.FINISHING));
-                } else {
-                        String normalizedKeyword = keyword.trim();
+                for (Section section : List.of(Section.FINISHING, Section.PACKING)) {
 
-                        defects.addAll(
-                                        defectTypeRepository
-                                                        .findBySectionAndActiveTrueAndNameContainingIgnoreCaseOrderByNameAsc(
-                                                                        Section.FINAL,
-                                                                        normalizedKeyword));
-
-                        defects.addAll(
-                                        defectTypeRepository
-                                                        .findBySectionAndActiveTrueAndNameContainingIgnoreCaseOrderByNameAsc(
-                                                                        Section.FINISHING,
-                                                                        normalizedKeyword));
+                        if (normalizedKeyword.isBlank()) {
+                                defects.addAll(
+                                                defectTypeRepository
+                                                                .findBySectionAndActiveTrueOrderByNameAsc(section));
+                        } else {
+                                defects.addAll(
+                                                defectTypeRepository
+                                                                .findBySectionAndActiveTrueAndNameContainingIgnoreCaseOrderByNameAsc(
+                                                                                section,
+                                                                                normalizedKeyword));
+                        }
                 }
 
                 return defects.stream()
@@ -1131,9 +1127,10 @@ public class FinalInspectionService {
                                                                         + " sudah tidak aktif");
                                 }
 
-                                if (defectType.getSection() != Section.FINISHING) {
+                                if (defectType.getSection() != Section.FINISHING
+                                                && defectType.getSection() != Section.PACKING) {
                                         throw new BadRequestException(
-                                                        "Final Inspection hanya dapat menggunakan defect dari section FINISHING");
+                                                        "Final Inspection hanya dapat menggunakan defect dari section FINISHING atau PACKING");
                                 }
 
                                 try {

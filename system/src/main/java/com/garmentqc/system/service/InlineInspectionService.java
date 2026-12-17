@@ -172,12 +172,16 @@ public class InlineInspectionService {
                 User currentUser = getCurrentUser();
                 validateInlineAccess(currentUser);
 
+                List<Section> allowedSections = List.of(
+                                Section.FINISHING,
+                                Section.PACKING);
+
                 List<DefectType> defects = keyword == null || keyword.isBlank()
-                                ? defectTypeRepository.findBySectionAndActiveTrueOrderByNameAsc(
-                                                Section.FINISHING)
+                                ? defectTypeRepository
+                                                .findBySectionInAndActiveTrueOrderByNameAsc(allowedSections)
                                 : defectTypeRepository
-                                                .findBySectionAndActiveTrueAndNameContainingIgnoreCaseOrderByNameAsc(
-                                                                Section.FINISHING,
+                                                .findBySectionInAndActiveTrueAndNameContainingIgnoreCaseOrderByNameAsc(
+                                                                allowedSections,
                                                                 keyword.trim());
 
                 return defects.stream()
@@ -362,9 +366,11 @@ public class InlineInspectionService {
                                                 .orElseThrow(() -> new ResourceNotFoundException(
                                                                 "Defect tidak ditemukan"));
 
-                                if (!defect.isActive() || defect.getSection() != Section.FINISHING) {
+                                if (!defect.isActive()
+                                                || (defect.getSection() != Section.FINISHING
+                                                                && defect.getSection() != Section.PACKING)) {
                                         throw new BadRequestException(
-                                                        "Defect harus aktif dan berasal dari section FINISHING");
+                                                        "Defect harus aktif dan berasal dari section FINISHING atau PACKING");
                                 }
 
                                 InlineWorkmanshipComment comment = new InlineWorkmanshipComment();
@@ -547,11 +553,11 @@ public class InlineInspectionService {
                                                                 "Defect tidak ditemukan"));
 
                                 if (!defect.isActive()
-                                                || defect.getSection() != Section.FINISHING) {
+                                                || (defect.getSection() != Section.FINISHING
+                                                                && defect.getSection() != Section.PACKING)) {
                                         throw new BadRequestException(
-                                                        "Defect harus aktif dan berasal dari section FINISHING");
+                                                        "Defect harus aktif dan berasal dari section FINISHING atau PACKING");
                                 }
-
                                 InlineWorkmanshipComment comment = new InlineWorkmanshipComment();
 
                                 comment.setInlineInspection(inspection);
