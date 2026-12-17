@@ -11,7 +11,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.garmentqc.system.dto.HourlyOverallProductivityResponse;
+import com.garmentqc.system.dto.LineHourlyProductivityResponse;
 import com.garmentqc.system.dto.LineProductivityDashboardResponse;
+import com.garmentqc.system.enums.Section;
 import com.garmentqc.system.exception.UnauthorizedException;
 import com.garmentqc.system.model.User;
 import com.garmentqc.system.repository.UserRepository;
@@ -52,5 +55,51 @@ public class LineProductivityDashboardAdminController {
 
         return ResponseEntity.ok(response);
     }
-    
+
+    @GetMapping("/hourly/lines")
+    public ResponseEntity<LineHourlyProductivityResponse> getHourlyLines(
+            @RequestParam String lineId,
+            @RequestParam LocalDate date,
+            Authentication authentication) {
+
+        User currentUser = userRepository.findByUsername(authentication.getName())
+                .orElseThrow(() -> new UnauthorizedException("User tidak ditemukan"));
+
+        if (!currentUser.isActive()) {
+            throw new UnauthorizedException("Akun tidak aktif");
+        }
+
+        if (currentUser.getSection() != Section.SEWING) {
+            throw new UnauthorizedException("Dashboard ini khusus section SEWING");
+        }
+
+        return ResponseEntity.ok(
+                dashboardService.getHourlyProductivityByLine(lineId, date));
+    }
+
+    @GetMapping("/hourly/overall")
+    public ResponseEntity<HourlyOverallProductivityResponse> getHourlyOverall(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            Authentication authentication) {
+
+        User currentUser = userRepository.findByUsername(authentication.getName())
+                .orElseThrow(() -> new UnauthorizedException("User tidak ditemukan"));
+
+        validateSewingAdmin(currentUser);
+
+        return ResponseEntity.ok(
+                dashboardService.getHourlyProductivityOverall(date));
+    }
+
+    private void validateSewingAdmin(User user) {
+        if (!user.isActive()) {
+            throw new UnauthorizedException("User tidak aktif");
+        }
+
+        if (user.getSection() != Section.SEWING) {
+            throw new UnauthorizedException(
+                    "Dashboard ini khusus untuk Admin section SEWING");
+        }
+    }
+
 }

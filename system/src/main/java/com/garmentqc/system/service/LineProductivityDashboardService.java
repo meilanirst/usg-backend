@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.garmentqc.system.dto.LineProductivityDashboardResponse;
 import com.garmentqc.system.dto.LineProductivityResponse;
 import com.garmentqc.system.dto.LineProductivityTrendResponse;
+import com.garmentqc.system.dto.HourlyOverallProductivityResponse;
+import com.garmentqc.system.dto.HourlyProductivitySlotResponse;
+import com.garmentqc.system.dto.LineHourlyProductivityResponse;
 import com.garmentqc.system.enums.Section;
 import com.garmentqc.system.exception.BadRequestException;
 import com.garmentqc.system.model.Attendance;
@@ -401,6 +404,162 @@ public class LineProductivityDashboardService {
                 overallAchievementRate,
                 lineResponses,
                 dailyTrends);
+    }
+
+    @Transactional(readOnly = true)
+    public LineHourlyProductivityResponse getHourlyProductivityByLine(
+            String lineId,
+            LocalDate date) {
+
+        validateHourlyDate(date);
+
+        if (lineId == null || lineId.isBlank()) {
+            throw new BadRequestException("Line wajib dipilih");
+        }
+
+        Section section = Section.SEWING;
+
+        Line line = lineRepository
+                .findByIdAndSectionAndActiveTrue(lineId, section)
+                .orElseThrow(() -> new BadRequestException(
+                        "Line tidak ditemukan atau bukan bagian dari section SEWING"));
+
+        Instant start = date.atStartOfDay(ZONE).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(ZONE).toInstant();
+
+        Map<Integer, long[]> hourly = initializeHourlyData();
+
+        List<InspectionRepository.HourlyLineAggregateProjection> aggregates = inspectionRepository
+                .findHourlyTotalsByLine(
+                        start,
+                        end,
+                        section);
+
+        for (InspectionRepository.HourlyLineAggregateProjection row : aggregates) {
+
+            if (!lineId.equals(row.getLineId())) {
+                continue;
+            }
+
+            int hour = row.getHour().intValue();
+            long[] values = hourly.get(hour);
+
+            values[0] = row.getTotalInspections() != null
+                    ? row.getTotalInspections()
+                    : 0L;
+
+            values[1] = row.getActualQuantity() != null
+                    ? row.getActualQuantity()
+                    : 0L;
+        }
+
+        long totalInspections = 0L;
+        long totalQuantity = 0L;
+
+        for (long[] values : hourly.values()) {
+            totalInspections += values[0];
+            totalQuantity += values[1];
+        }
+
+        return new LineHourlyProductivityResponse(
+                line.getId(),
+                line.getName(),
+                totalInspections,
+                totalQuantity,
+                buildHourlySlots(hourly));
+    }
+
+    @Transactional(readOnly = true)
+    public HourlyOverallProductivityResponse getHourlyProductivityOverall(
+            LocalDate date) {
+
+        validateHourlyDate(date);
+
+        Instant start = date.atStartOfDay(ZONE).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(ZONE).toInstant();
+
+        Section section = Section.SEWING;
+
+        Map<Integer, long[]> hourlyData = initializeHourlyData();
+
+        List<InspectionRepository.HourlyAggregateProjection> aggregates = inspectionRepository.findHourlyOverallTotals(
+                start,
+                end,
+                section);
+
+        for (InspectionRepository.HourlyAggregateProjection row : aggregates) {
+
+            int hour = row.getHour().intValue();
+
+            long[] values = hourlyData.get(hour);
+
+            values[0] = row.getTotalInspections() != null
+                    ? row.getTotalInspections()
+                    : 0L;
+
+            values[1] = row.getActualQuantity() != null
+                    ? row.getActualQuantity()
+                    : 0L;
+        }
+
+        long totalInspections = 0L;
+        long totalQuantity = 0L;
+
+        for (long[] values : hourlyData.values()) {
+            totalInspections += values[0];
+            totalQuantity += values[1];
+        }
+
+        return new HourlyOverallProductivityResponse(
+                date,
+                section,
+                totalInspections,
+                totalQuantity,
+                buildHourlySlots(hourlyData));
+    }
+
+    private List<HourlyProductivitySlotResponse> buildHourlySlots(
+            Map<Integer, long[]> hourlyData) {
+
+        List<HourlyProductivitySlotResponse> result = new ArrayList<>();
+
+        for (int hour = 0; hour < 24; hour++) {
+
+            long[] values = hourlyData.get(hour);
+
+            String timeSlot = String.format(
+                    "%02d:00-%02d:00",
+                    hour,
+                    (hour + 1) % 24);
+
+            result.add(new HourlyProductivitySlotResponse(
+                    hour,
+                    timeSlot,
+                    values[0],
+                    values[1]));
+        }
+
+        return result;
+    }
+
+    private void validateHourlyDate(LocalDate date) {
+        if (date == null) {
+            throw new BadRequestException("Tanggal wajib diisi");
+        }
+
+        if (date.isAfter(LocalDate.now(ZONE))) {
+            throw new BadRequestException("Tanggal tidak boleh di masa depan");
+        }
+    }
+
+    private Map<Integer, long[]> initializeHourlyData() {
+        Map<Integer, long[]> data = new HashMap<>();
+
+        for (int hour = 0; hour < 24; hour++) {
+            data.put(hour, new long[] { 0L, 0L });
+        }
+
+        return data;
     }
 
     private void validateDates(LocalDate startDate, LocalDate endDate) {
